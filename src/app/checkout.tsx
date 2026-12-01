@@ -41,7 +41,7 @@ import {
   createCardPaymentHandoff,
   findCardPaymentRetry,
 } from "@/lib/cardPaymentHandoff";
-import { isAuthenticationSnapshotCurrent } from "@/services/api";
+import { ApiError, isAuthenticationSnapshotCurrent } from "@/services/api";
 import { groupCartItems } from "@/lib/cartDisplay";
 import { isFreeCartTotal } from "@/lib/cartTotal";
 import {
@@ -80,7 +80,7 @@ import { initializePhoneValue } from "@/lib/phoneNumber";
 import { createRequestAuthority } from "@/lib/requestAuthority";
 import { PAYMENT_RECOVERY_TICKETS_ROUTE } from "@/lib/paymentRecoveryTickets";
 import { getUserScopedCacheGeneration } from "@/lib/userScopedCache";
-import { paymentError, reasonWithGuidance, userFacingError } from "@/lib/userFacingError";
+import { paymentError, reasonWithGuidance, unresolvedCheckoutMessage, userFacingError } from "@/lib/userFacingError";
 import { checkoutService } from "@/services/checkout";
 import type { CheckoutSubmitRequest } from "@/types";
 import { router, Stack, useFocusEffect, useIsFocused } from "expo-router";
@@ -466,7 +466,7 @@ function CheckoutScreen() {
           toast.showToast({
             variant: "error",
             title: i18n.t("checkout.submitFailed.title"),
-            message: i18n.t("checkout.free.unconfirmed"),
+            message: unresolvedCheckoutMessage(response, i18n.t("checkout.free.unconfirmed")),
             duration: 6200,
           });
         }
@@ -679,6 +679,10 @@ function CheckoutScreen() {
       )
         return;
 
+      if (!response || ("success" in response && response.success !== true)) {
+        throw new ApiError("Unconfirmed checkout", 200, response);
+      }
+
       const validatedUrl = validateBluePaymentUrl(
         response.payment?.payment_url,
         config.bluePaymentAllowedOrigin,
@@ -732,7 +736,9 @@ function CheckoutScreen() {
           title: i18n.t("checkout.submitFailed.title"),
           message:
             failure === "unknown"
-              ? reasonWithGuidance(err, i18n.t("checkout.submitFailed.unknown"))
+              ? err instanceof ApiError && err.status === 200
+                ? unresolvedCheckoutMessage(err.body, i18n.t("checkout.submitFailed.unknown"))
+                : reasonWithGuidance(err, i18n.t("checkout.submitFailed.unknown"))
               : userFacingError(
                   err,
                   failure === "notCompleted"

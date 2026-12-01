@@ -34,10 +34,14 @@ async function load() {
     export function unwrapData(payload) {
       return payload && typeof payload === "object" && "data" in payload ? payload.data : payload;
     }
+    export class ApiError extends Error {
+      constructor(message, status, body) { super(message); this.status = status; this.body = body; }
+    }
   `);
   const source = matchesSource
     .replace('from "@/lib/queryCache"', `from ${JSON.stringify(queryCacheUrl)}`)
-    .replace('from "@/services/api"', `from ${JSON.stringify(apiUrl)}`);
+    .replace('from "@/services/api"', `from ${JSON.stringify(apiUrl)}`)
+    .replace('from "@/lib/zoneSeatsResponse"', `from ${JSON.stringify(new URL("../lib/zoneSeatsResponse.ts", import.meta.url).href)}`);
   const service = await import(toModuleUrl(`${source}\n// ${key}`));
   return { ...service, state, advance: (ms) => { state.now += ms; } };
 }

@@ -42,25 +42,17 @@ import {
 } from "@/lib/passwordRecovery";
 import { registrationName } from "@/lib/registrationName";
 import { backendProvidedError, userFacingError } from "@/lib/userFacingError";
-import { credentialOutcome, credentialUserId } from "@/lib/authCredentialOutcome";
+import { credentialMessage, credentialOutcome, credentialUserId } from "@/lib/authCredentialOutcome";
 import { getSafeAuthReturnRoute } from "@/lib/authReturnRoute";
 
 type Mode = "login" | "register" | "otp" | "complete-phone" | "recovery";
 type IdentifierMethod = RecoveryMethod;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null;
-};
-
-const readString = (value: unknown) =>
-  typeof value === "string" && value.trim() ? value.trim() : null;
-
 const getUserId = credentialUserId;
 
-const getMessage = (payload: unknown, fallback: string) => {
-  if (!isRecord(payload)) return fallback;
-  return readString(payload.message) ?? readString(payload.error) ?? fallback;
-};
+// Top-level `message`/`error`, else the envelope's `data.message`
+// (credentialMessage, src/lib/authCredentialOutcome.ts).
+const getMessage = (payload: unknown, fallback: string) => credentialMessage(payload) ?? fallback;
 
 const phoneError = (value: PhoneValue, message: string) =>
   value.validation === "invalid" || value.validation === "excluded-country" ? message : undefined;

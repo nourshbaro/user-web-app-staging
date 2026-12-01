@@ -24,6 +24,7 @@ async function loadAuthService(apiModuleSource) {
     .replace('from "react-native"', `from ${JSON.stringify(reactNativeUrl)}`)
     .replace('from "@/lib/config"', `from ${JSON.stringify(configUrl)}`)
     .replace('from "@/lib/profilePortal"', `from ${JSON.stringify(profilePortalUrl)}`)
+    .replace('from "@/lib/authCredentialOutcome"', `from ${JSON.stringify(new URL("./authCredentialOutcome.ts", import.meta.url).href)}`)
     .replace('from "@/lib/storage"', `from ${JSON.stringify(storageUrl)}`)
     .replace('from "@/lib/userFacingError"', `from ${JSON.stringify(userFacingErrorUrl)}`)
     .replace('from "@/services/api"', `from ${JSON.stringify(apiUrl)}`);

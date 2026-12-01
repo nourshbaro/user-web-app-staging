@@ -1,5 +1,5 @@
 import { parseCartTotal } from "@/lib/cartTotal";
-import { apiRequest, unwrapData } from "@/services/api";
+import { ApiError, apiRequest, unwrapData } from "@/services/api";
 import type { AddCartRequest, CartItem, CartResponse, UpdateCartRequest } from "@/types";
 
 function titleFromMatch(match?: { home_team?: string; away_team?: string }) {
@@ -18,9 +18,27 @@ export function getCartItems(cart?: CartResponse["cart"]): CartItem[] {
   );
 }
 
+// Legacy `{ checkout_session_id, expires_at, cart }` or the documented
+// envelope `{ success: true, message, data: { ...same } }` (Pattern 7). An
+// explicit `success: false` is never a cart, whatever it carries.
+export function normalizeCartPayload(payload: unknown): CartResponse {
+  return normalize(payload);
+}
+
 function normalize(payload: unknown): CartResponse {
+  const record = payload && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : null;
+  const nested = record?.data && typeof record.data === "object" ? record.data as Record<string, unknown> : null;
+  // HTTP 2xx carrying `success: false`: an ApiError with the body, so the
+  // existing error presentation shows the backend's public message.
+  if (record?.success === false || nested?.success === false) {
+    throw new ApiError("Unexpected cart response.", 200, record);
+  }
+  if (record && "success" in record && record.success !== true) throw new Error("Unexpected cart response.");
   const candidate = unwrapData(payload as CartResponse | { data: CartResponse });
-  if (!candidate?.cart || !candidate.checkout_session_id) throw new Error("Unexpected cart response.");
+  if (!candidate?.cart || typeof candidate.cart !== "object" || Array.isArray(candidate.cart) ||
+      typeof candidate.checkout_session_id !== "string" || !candidate.checkout_session_id.trim()) {
+    throw new Error("Unexpected cart response.");
+  }
   return {
     ...candidate,
     cart: {
@@ -39,7 +57,9 @@ export const cartService = {
   },
 
   async get(sessionId: string) {
-    return normalize(await apiRequest(`/cart?checkout_session_id=${encodeURIComponent(sessionId)}`));
+    const cart = normalize(await apiRequest(`/cart?checkout_session_id=${encodeURIComponent(sessionId)}`));
+    if (cart.checkout_session_id !== sessionId) throw new Error("Unexpected cart session.");
+    return cart;
   },
 
   async update(lockKey: string, payload: UpdateCartRequest) {

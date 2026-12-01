@@ -1,5 +1,13 @@
 import { parseInboxNotifications, parseUnreadCount } from "@/lib/notificationInbox";
-import { apiRequest } from "@/services/api";
+import { ApiError, apiRequest } from "@/services/api";
+
+async function readNotificationPayload(path: string) {
+  const body = await apiRequest<unknown>(path);
+  if (body && typeof body === "object" && "success" in body && body.success === false) {
+    throw new ApiError("Notification request failed", 200, body);
+  }
+  return body;
+}
 
 /**
  * The signed-in user's notification inbox (portal API, through `apiRequest`:
@@ -9,9 +17,9 @@ import { apiRequest } from "@/services/api";
  */
 export const notificationInboxService = {
   async list() {
-    return parseInboxNotifications(await apiRequest<unknown>("/portal/notifications"));
+    return parseInboxNotifications(await readNotificationPayload("/portal/notifications"));
   },
   async unreadCount() {
-    return parseUnreadCount(await apiRequest<unknown>("/portal/notifications/unread-count"));
+    return parseUnreadCount(await readNotificationPayload("/portal/notifications/unread-count"));
   },
 };

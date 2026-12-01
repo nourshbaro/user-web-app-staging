@@ -48,6 +48,8 @@ async function loadAuthService({ respond = () => ({}), persistedUser = null } = 
   let executable = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText.replace(/from "(\.\.\/i18n\/[^"\n]+\.ts)"/g, (_, path) => `from ${JSON.stringify(new URL(path, import.meta.url).href)}`);
+  // The real pure module (no imports), as the service uses it.
+  executable = executable.replace('from "@/lib/authCredentialOutcome"', `from ${JSON.stringify(new URL("../lib/authCredentialOutcome.ts", import.meta.url).href)}`);
   for (const [specifier, stub] of Object.entries(stubs)) {
     executable = executable.replace(`from "${specifier}"`, `from ${JSON.stringify(moduleUrl(stub))}`);
   }
@@ -213,4 +215,14 @@ test("a phone-only account (email: null) is a valid /auth/me user and a valid pe
 test("a non-string, non-null email is still rejected", async () => {
   const { authService } = await loadAuthService({ persistedUser: JSON.stringify({ id: 6, email: 42 }) });
   await assert.rejects(authService.currentUser(), /invalid/);
+});
+
+test("an HTTP 2xx login body stating success: false stores nothing and carries the backend message", async () => {
+  const body = { success: false, message: "Your account is suspended.", data: { token: "should-not-store", user: SESSION.user } };
+  const { authService, tokens } = await loadAuthService({ respond: () => body });
+  await assert.rejects(
+    () => authService.login({ email: "fan@example.com" }, "secret", true),
+    (error) => error.status === 200 && error.body?.message === "Your account is suspended." && error.message === "Your account is suspended.",
+  );
+  assert.deepEqual(tokens, []);
 });

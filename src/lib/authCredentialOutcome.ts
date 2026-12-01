@@ -35,6 +35,45 @@ export function hasSessionToken(payload: unknown): boolean {
   return hasSessionToken(payload.data);
 }
 
+/**
+ * True when a response states `success: false` (top level or inside the
+ * documented `data` envelope). Such a body never saves a session.
+ */
+export function statesFailure(payload: unknown): boolean {
+  return isRecord(payload) && (payload.success === false || (isRecord(payload.data) && payload.data.success === false));
+}
+
+/**
+ * The backend's own message: top-level `message` (or `error`), else the
+ * envelope's `data.message` (`{ success, message: null, data: { message } }`,
+ * e.g. register in OTP mode, resend-otp, forgot-password). null when none.
+ */
+export function credentialMessage(payload: unknown): string | null {
+  if (!isRecord(payload)) return null;
+  return (
+    readString(payload.message) ??
+    readString(payload.error) ??
+    (isRecord(payload.data) ? readString(payload.data.message) : null)
+  );
+}
+
+/**
+ * The avatar a 2xx POST /auth/profile-picture answer reports: legacy
+ * `{ avatar }` or the envelope `{ success: true, data: { avatar } }`. null for
+ * a failure, mixed levels or no non-empty avatar string.
+ */
+export function uploadedAvatar(payload: unknown): string | null {
+  if (!isRecord(payload) || statesFailure(payload)) return null;
+  let source: Record<string, unknown> = payload;
+  if (isRecord(payload.data) && !Array.isArray(payload.data)) {
+    if (payload.success !== true || "avatar" in payload) return null;
+    source = payload.data;
+  } else if ("success" in payload && payload.success !== true) {
+    return null;
+  }
+  return readString(source.avatar);
+}
+
 export function credentialOutcome(payload: unknown): CredentialOutcome {
   if (hasSessionToken(payload)) return "session";
   return credentialUserId(payload) ? "verify" : "signIn";

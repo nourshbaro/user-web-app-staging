@@ -6,7 +6,7 @@ import { useTheme } from "@/components/ui";
 import { useCart } from "@/context/CartContext";
 import { useToast } from "@/context/ToastContext";
 import { useI18n } from "@/i18n/I18nProvider";
-import { failureReason } from "@/lib/userFacingError";
+import { failureReason, unresolvedCheckoutMessage } from "@/lib/userFacingError";
 import {
   clearCardPaymentHandoff,
   readCardPaymentHandoff,
@@ -511,7 +511,7 @@ export function CardPaymentScreen() {
           if (activeRef.current) {
             const unconfirmed: CardFailure = {
               kind: "unresolved",
-              reason: i18n.t("payment.card.unresolved.unconfirmedResponse"),
+              reason: unresolvedCheckoutMessage(response, i18n.t("payment.card.unresolved.unconfirmedResponse")),
               submitted: true,
               // An order the response named (unverified) helps support most.
               reference: cardSubmitOrderReference(response) ?? reference,

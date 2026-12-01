@@ -22,7 +22,9 @@ const executableSource = ts.transpileModule(serviceSource, {
     module: ts.ModuleKind.ESNext,
     target: ts.ScriptTarget.ES2022,
   },
-}).outputText.replace('from "@/services/api"', `from ${JSON.stringify(apiMockUrl)}`);
+}).outputText
+  .replace('from "@/services/api"', `from ${JSON.stringify(apiMockUrl)}`)
+  .replace('from "@/lib/checkoutSubmitResponse"', `from ${JSON.stringify(new URL("../lib/checkoutSubmitResponse.ts", import.meta.url).href)}`);
 const serviceModuleUrl = `data:text/javascript;base64,${Buffer.from(executableSource).toString("base64")}`;
 const { checkoutService } = await import(serviceModuleUrl);
 

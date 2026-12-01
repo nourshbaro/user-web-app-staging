@@ -99,6 +99,7 @@ export const en = {
   "seat.label": "Seat",
   "seat.selectHint": "Selects this seat.",
   "seat.removeHint": "Removes this seat from your selection.",
+  "transport.serverError": "Server error ({status})",
   "transport.timeout": "The request timed out. Please try again.",
   "transport.network": "Unable to reach the server. Check your connection and try again.",
   "common.loading": "Loading",

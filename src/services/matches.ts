@@ -1,5 +1,6 @@
 import { createQueryCache, type CachePolicy } from "@/lib/queryCache";
-import { apiRequest, unwrapData } from "@/services/api";
+import { readZoneSeatsResponse } from "@/lib/zoneSeatsResponse";
+import { ApiError, apiRequest, unwrapData } from "@/services/api";
 import type { ApiMatch, ApiMatchDetail, ApiSeat, FilterOption, MatchFilters } from "@/types";
 
 const MINUTE = 60 * 1000;
@@ -134,9 +135,16 @@ export const matchesService = {
   async seats(matchId: string | number, zoneId: string | number, force = false) {
     const path = `/matches/${matchId}/zones/${zoneId}/seats`;
     return cache.read(path, MATCH_POLICIES.seats, async () => {
-      const payload = await apiRequest<{ data?: { zone: { id: number; name: string }; seats: ApiSeat[] }; zone?: { id: number; name: string }; seats?: ApiSeat[] }>(path);
-      const data = payload.data ?? payload;
-      return { zone: data.zone, seats: data.seats ?? [] };
+      // Legacy `{ zone, seats }` or the envelope (`data: { zone, seats }` or
+      // `data: Seat[]`); a failure or malformed body throws, never an empty
+      // zone (src/lib/zoneSeatsResponse.ts).
+      const payload = await apiRequest<unknown>(path);
+      // HTTP 2xx carrying `success: false`: an ApiError with the body, so the
+      // seat map's error state shows the backend's public message.
+      if (payload && typeof payload === "object" && (payload as { success?: unknown }).success === false) {
+        throw new ApiError("Invalid zone seats response", 200, payload);
+      }
+      return readZoneSeatsResponse<ApiSeat>(payload);
     }, { force });
   },
 };

@@ -160,7 +160,7 @@ test("submit failures show the backend's reason, and unknown outcomes are never 
   assert.doesNotMatch(blueCatch, /err\.message/);
   assert.match(blueCatch, /paymentFailureKind\(errorFacts\(err\)\)/);
   // An unknown outcome keeps its "may have gone through" guidance after the reason.
-  assert.match(blueCatch, /failure === "unknown"\s*\? reasonWithGuidance\(err, i18n\.t\("checkout\.submitFailed\.unknown"\)\)\s*: userFacingError\(/);
+  assert.match(blueCatch, /failure === "unknown"[\s\S]*unresolvedCheckoutMessage\(err\.body, i18n\.t\("checkout\.submitFailed\.unknown"\)\)[\s\S]*reasonWithGuidance\(err, i18n\.t\("checkout\.submitFailed\.unknown"\)\)/);
   const cardCatch = section(card, "} catch (submissionError) {", "} finally {");
   assert.doesNotMatch(cardCatch, /submissionError\.message/);
   assert.match(cardCatch, /reason: failureReason\(submissionError\)/);

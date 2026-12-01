@@ -98,6 +98,8 @@ export function parseInboxNotification(value: unknown): InboxNotification | null
 
 /** `{ data: [...] }` (or a bare array). Anything else is a malformed response and throws. */
 export function parseInboxNotifications(payload: unknown): InboxNotification[] {
+  // An explicit `success: false` is never an (empty) inbox.
+  if (record(payload)?.success === false) throw new Error("Invalid notifications response");
   const data = Array.isArray(payload) ? payload : record(payload)?.data;
   if (!Array.isArray(data)) throw new Error("Invalid notifications response");
   return data.flatMap((item) => {
@@ -107,8 +109,11 @@ export function parseInboxNotifications(payload: unknown): InboxNotification[] {
 }
 
 /** `{ unread_count: n }` with a non-negative integer; anything else throws (never shown as 0). */
+// Legacy `{ unread_count }` or the documented `{ success: true, data: { unread_count } }`
+// (API-BREAKING-CHANGES Pattern 5). 0 is a valid count; a failure is not.
 export function parseUnreadCount(payload: unknown): number {
   const body = record(payload);
+  if (body?.success === false) throw new Error("Invalid unread count response");
   const count = body ? (body.unread_count ?? record(body.data)?.unread_count) : undefined;
   if (typeof count !== "number" || !Number.isInteger(count) || count < 0) throw new Error("Invalid unread count response");
   return count;

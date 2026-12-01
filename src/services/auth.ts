@@ -1,6 +1,7 @@
 import { getAppLocale } from "../i18n/locales.ts";
 import { translate } from "../i18n/runtime.ts";
 import { config } from "@/lib/config";
+import { credentialMessage, statesFailure, uploadedAvatar } from "@/lib/authCredentialOutcome";
 import { normalizePaginatedProfileResult } from "@/lib/profilePortal";
 import { storage } from "@/lib/storage";
 import { backendResponseMessage } from "@/lib/userFacingError";
@@ -243,6 +244,14 @@ export const authService = {
   },
 
   async saveSession(payload: unknown) {
+    // Legacy `{ user, token }` or the documented `{ success: true, data: { user, token } }`
+    // (readToken / readUser read both). An explicit `success: false` never
+    // stores a token or user, whatever else it carries.
+    if (statesFailure(payload)) {
+      // HTTP 2xx carrying `success: false`: shown through the existing ApiError
+      // presentation (userFacingError), which reads the body's public message.
+      throw new ApiError(credentialMessage(payload) ?? translate("auth.error.generic"), 200, payload);
+    }
     const token = readToken(payload);
     const user = readUser(payload);
     if (token) await setToken(token);
@@ -491,10 +500,16 @@ export const authService = {
 
     formData.append("avatar", avatarFile as unknown as Blob, file.name);
 
-    return apiRequest<{ avatar: string }>("/auth/profile-picture", {
+    // Legacy `{ avatar }` or the documented `{ success: true, data: { avatar } }`.
+    // An answer without a usable avatar is an error, never a silent success.
+    const payload = await apiRequest<unknown>("/auth/profile-picture", {
       method: "POST",
       body: formData,
     });
+    if (statesFailure(payload)) throw new ApiError(translate("photo.retry"), 200, payload);
+    const avatar = uploadedAvatar(payload);
+    if (!avatar) throw new Error(translate("photo.retry"));
+    return { avatar };
   },
 
   async removeProfilePicture() {
@@ -549,7 +564,9 @@ export const profileService = {
     const payload = await apiRequest<unknown>(
       `/portal/matches?filter=${filter}`,
     );
-    if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    // `{ data: [...] }` (legacy, as this app always read it) or the envelope
+    // with `success: true` (Pattern 2/4). A failure is never an empty list.
+    if (!isRecord(payload) || payload.success === false || !Array.isArray(payload.data)) {
       throw new Error("Invalid portal matches collection");
     }
     const result = normalizePaginatedProfileResult<unknown>(payload);

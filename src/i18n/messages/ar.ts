@@ -91,6 +91,7 @@ export const ar = {
   "seat.label": "المقعد",
   "seat.selectHint": "يحدد هذا المقعد.",
   "seat.removeHint": "يزيل هذا المقعد من اختيارك.",
+  "transport.serverError": "خطأ في الخادم ({status})",
   "transport.timeout": "انتهت مهلة الطلب. حاول مجددًا.",
   "transport.network": "تعذّر الاتصال بالخادم. تحقق من اتصالك وحاول مجددًا.",
   "common.loading": "جارٍ التحميل",
