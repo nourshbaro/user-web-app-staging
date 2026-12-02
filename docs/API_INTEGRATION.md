@@ -137,6 +137,17 @@ source not inspected):
   into digits only, no `+` (`96171123456`). Login, register, complete-phone,
   recovery and add-email all send this form. (Staging also accepted a
   `+`-prefixed login phone; the client does not rely on it.)
+- **Reading the saved phone (`user.phone`):** Checkout restores it with
+  `initializeBackendPhoneValue`. An explicit `+` identifies international
+  input. For digits only, a valid Lebanese calling-code reading wins
+  (`96171123456`). Next comes a valid legacy Lebanese national reading.
+  For example, `3524120` could also be Luxembourg, and the Jbeil landline
+  `9721234` begins with digits that resemble a foreign calling code. An
+  explicit `+` disambiguates those values. Otherwise, Checkout accepts a
+  valid international reading for a supported country. The parser applies
+  national trunk-prefix rules, including retaining Italy's significant zero.
+  Card, BLUE and free submissions send the canonical E.164 value in
+  `billing.phone` and keep `billing.country` at `"LB"`.
 - **Register** requires only `name`, `phone` and `password`. Email is
   optional: the client omits the field when empty and checks its format when
   given. The client still checks `password_confirmation` before submitting,

@@ -76,7 +76,7 @@ import { createCheckoutSubmissionAuthority } from "@/lib/checkoutSubmissionAutho
 import { config } from "@/lib/config";
 import { layout, radius, size, spacing } from "@/lib/designTokens";
 import { formatMoney } from "@/lib/format";
-import { initializePhoneValue } from "@/lib/phoneNumber";
+import { initializeBackendPhoneValue } from "@/lib/phoneNumber";
 import { createRequestAuthority } from "@/lib/requestAuthority";
 import { PAYMENT_RECOVERY_TICKETS_ROUTE } from "@/lib/paymentRecoveryTickets";
 import { getUserScopedCacheGeneration } from "@/lib/userScopedCache";
@@ -168,7 +168,7 @@ function CheckoutScreen() {
   const accountId = auth.user ? String(auth.user.id) : null;
   const name = auth.user?.name.trim() ?? "";
   const email = auth.user?.email?.trim() ?? "";
-  const canonicalPhone = initializePhoneValue(
+  const canonicalPhone = initializeBackendPhoneValue(
     auth.user?.phone ?? "",
   ).canonicalPhone;
   const activeCaptureState = getActiveCaptureState(

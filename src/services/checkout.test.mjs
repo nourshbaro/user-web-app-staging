@@ -3,6 +3,8 @@ import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
+import { createCheckoutBilling } from "../lib/checkoutOwnership.ts";
+import { initializeBackendPhoneValue } from "../lib/phoneNumber.ts";
 
 const serviceUrl = new URL("./checkout.ts", import.meta.url);
 const serviceSource = await readFile(serviceUrl, "utf8");
@@ -120,6 +122,31 @@ test("checkout serialization preserves a French phone without changing billing c
   assert.equal(serializedPayload.billing.phone, "+33612345678");
   assert.equal(serializedPayload.billing.country, "LB");
   assert.notEqual(serializedPayload.billing.country, "FR");
+});
+
+test("restored profile phones reach the mobile submit request for Card, BLUE and free orders", async () => {
+  for (const [method, saved, canonical] of [
+    ["cybersource", "33612345678", "+33612345678"],
+    ["blue", "447400123456", "+447400123456"],
+    ["free", "12025550123", "+12025550123"],
+  ]) {
+    const billing = createCheckoutBilling("Buyer", "", initializeBackendPhoneValue(saved).canonicalPhone);
+    assert.ok(billing);
+    await checkoutService.submit({
+      checkout_session_id: "checkout-test",
+      billing,
+      tickets_by_match: { "42": [{ holder_name: "Test Holder" }] },
+      payment_method: method,
+      ...(method === "cybersource" ? { payment: { transient_token: "test-token" } } : {}),
+    });
+
+    const call = takeOnlyCall();
+    assert.equal(call.path, "/checkout/mobile/submit");
+    assert.equal(call.method, "POST");
+    const payload = JSON.parse(call.body);
+    assert.equal(payload.payment_method, method);
+    assert.deepEqual(payload.billing, { name: "Buyer", phone: canonical, country: "LB" });
+  }
 });
 
 test("capture context retains its endpoint, method, and request body", async () => {

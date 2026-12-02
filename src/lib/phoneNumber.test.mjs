@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { createCheckoutBilling } from "./checkoutOwnership.ts";
 import {
   DEFAULT_PHONE_COUNTRY,
   PHONE_COUNTRIES,
   createEmptyPhoneValue,
   getPhoneCallingCode,
+  initializeBackendPhoneValue,
   initializePhoneValue,
   isAllowedPhoneCountry,
   toBackendPhoneDigits,
@@ -275,6 +278,94 @@ test("saved Israeli and malformed international values remain invalid", () => {
   });
 });
 
+test("backend digits-only phones are read as international numbers", () => {
+  // The /auth/me shape: calling code + national digits, no "+".
+  assert.deepEqual(initializeBackendPhoneValue("445555555555"), {
+    phoneCountry: "GB",
+    phoneNationalValue: "055 5555 5555",
+    canonicalPhone: "+445555555555",
+    validation: "valid",
+  });
+  assert.equal(initializeBackendPhoneValue("33612345678").canonicalPhone, "+33612345678");
+  assert.equal(initializeBackendPhoneValue("12025550123").canonicalPhone, "+12025550123");
+  assert.equal(initializeBackendPhoneValue("96171123456").canonicalPhone, "+96171123456");
+  assert.equal(initializeBackendPhoneValue("970599123456").phoneCountry, "PS");
+});
+
+test("backend phone keeps prefixed, legacy, excluded and empty behavior", () => {
+  assert.equal(initializeBackendPhoneValue("+445555555555").canonicalPhone, "+445555555555");
+  // Legacy national Lebanese value still restores.
+  assert.deepEqual(initializeBackendPhoneValue("71123456"), initializePhoneValue("71123456"));
+  assert.equal(initializeBackendPhoneValue("71123456").canonicalPhone, "+96171123456");
+  // Israeli numbers stay excluded, never reread as a national number.
+  assert.equal(initializeBackendPhoneValue("972501234567").validation, "excluded-country");
+  assert.equal(initializeBackendPhoneValue("972501234567").canonicalPhone, null);
+  assert.equal(initializeBackendPhoneValue("").validation, "empty");
+  assert.equal(initializeBackendPhoneValue(null).canonicalPhone, null);
+  assert.equal(initializeBackendPhoneValue("12").canonicalPhone, null);
+});
+
+test("backend phone: values valid both ways keep their legacy Lebanese meaning", () => {
+  // Legacy 03 mobile without its trunk 0 is also a short Luxembourg number.
+  assert.equal(initializeBackendPhoneValue("3524120").phoneCountry, "LB");
+  assert.equal(initializeBackendPhoneValue("3524120").canonicalPhone, "+9613524120");
+  assert.deepEqual(initializeBackendPhoneValue("3524120"), initializePhoneValue("3524120"));
+  // A Jbeil landline (09 721 234) starts like +972 but is not Israeli.
+  assert.equal(initializeBackendPhoneValue("9721234").validation, "valid");
+  assert.equal(initializeBackendPhoneValue("9721234").canonicalPhone, "+9619721234");
+  // The international form of the same Luxembourg number is unaffected.
+  assert.equal(initializeBackendPhoneValue("+3524120").phoneCountry, "LU");
+});
+
+test("backend phone: Lebanese calling-code digits never fall back to a national reading", () => {
+  for (const digits of ["96171123456", "9613123456", "96181123456", "9611123456"]) {
+    const value = initializeBackendPhoneValue(digits);
+    assert.equal(value.phoneCountry, "LB", digits);
+    assert.equal(value.canonicalPhone, `+${digits}`, digits);
+  }
+});
+
+test("backend phone round-trips what the app sends", () => {
+  for (const canonical of ["+96171123456", "+445555555555", "+33612345678", "+12025550123", "+970599123456"]) {
+    assert.equal(initializeBackendPhoneValue(toBackendPhoneDigits(canonical)).canonicalPhone, canonical, canonical);
+  }
+});
+
+test("national input round-trips through digits-only auth storage to exact checkout billing", () => {
+  for (const [national, country, storedDigits, canonical] of [
+    ["70 123-456", "LB", "96170123456", "+96170123456"],
+    ["06 12 34 56 78", "FR", "33612345678", "+33612345678"],
+    ["07400 123456", "GB", "447400123456", "+447400123456"],
+    ["02 1234 5678", "IT", "390212345678", "+390212345678"],
+  ]) {
+    const saved = toBackendPhoneDigits(updateNationalPhone(national, country).canonicalPhone);
+    assert.equal(saved, storedDigits, country);
+    for (const profilePhone of [saved, canonical]) {
+      const phone = initializeBackendPhoneValue(profilePhone);
+      assert.equal(phone.phoneCountry, country);
+      assert.deepEqual(createCheckoutBilling("Buyer", "", phone.canonicalPhone), {
+        name: "Buyer",
+        phone: canonical,
+        country: "LB",
+      });
+    }
+  }
+});
+
+test("formatted profile phones keep their meaning and incomplete numbers produce no billing", () => {
+  for (const [saved, expected] of [
+    ["+33 6 12-34-56-78", "+33612345678"],
+    ["+44 7400-123456", "+447400123456"],
+    ["70 123-456", "+96170123456"],
+    ["+1 (202) 555-0123", "+12025550123"],
+  ]) {
+    assert.equal(initializeBackendPhoneValue(saved).canonicalPhone, expected);
+  }
+  for (const saved of ["+44", "447400", "not-a-number", "+447700900123"]) {
+    assert.equal(createCheckoutBilling("Buyer", "", initializeBackendPhoneValue(saved).canonicalPhone), null);
+  }
+});
+
 test("legacy unprefixed saved phone defaults to Lebanon", () => {
   assert.deepEqual(initializePhoneValue("71123456"), {
     phoneCountry: "LB",
@@ -282,4 +373,26 @@ test("legacy unprefixed saved phone defaults to Lebanon", () => {
     canonicalPhone: "+96171123456",
     validation: "valid",
   });
+});
+
+test("checkout restores an international account phone into the unchanged billing payload", async () => {
+  // Before: a non-Lebanese /auth/me phone read as a Lebanese national number,
+  // so checkout had no phone and could not submit.
+  assert.equal(initializePhoneValue("445555555555").canonicalPhone, null);
+  assert.deepEqual(createCheckoutBilling("Buyer", "", initializeBackendPhoneValue("445555555555").canonicalPhone), {
+    name: "Buyer",
+    phone: "+445555555555",
+    country: "LB",
+  });
+  assert.deepEqual(createCheckoutBilling("Buyer", "b@example.test", initializeBackendPhoneValue("96171123456").canonicalPhone), {
+    name: "Buyer",
+    email: "b@example.test",
+    phone: "+96171123456",
+    country: "LB",
+  });
+  // An excluded or unreadable phone still blocks billing.
+  assert.equal(createCheckoutBilling("Buyer", "", initializeBackendPhoneValue("972501234567").canonicalPhone), null);
+  const checkout = await readFile(new URL("../app/checkout.tsx", import.meta.url), "utf8");
+  assert.match(checkout, /const canonicalPhone = initializeBackendPhoneValue\(\s*auth\.user\?\.phone \?\? "",\s*\)\.canonicalPhone;/);
+  assert.doesNotMatch(checkout, /initializePhoneValue\(/, "checkout reads the backend phone with the backend reader only");
 });
