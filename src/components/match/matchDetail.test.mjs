@@ -66,9 +66,9 @@ test("zone rows are single radios in a radiogroup and never nest the GA stepper"
 test("the zone kind decides the interaction: GA gets the local stepper, reserved opens the real seat picker", () => {
   const gaBar = section(route, "const zoneBar = ", "return (");
   // Reserved: "Choose seats" only opens the picker view; it never mutates the cart.
-  assert.match(gaBar, /selectedZone\.has_seats && !needsCartReconcile \?[\s\S]*?label: i18n\.t\("tickets\.chooseSeats"\),\s*onPress: \(\) => setSeatPickerOpen\(true\),/);
+  assert.match(gaBar, /selectedZone\?\.has_seats && !needsCartReconcile \?[\s\S]*?label: i18n\.t\("tickets\.chooseSeats"\),\s*onPress: \(\) => \{\s*if \(selectedZoneRef\.current\?\.id === selectedZone\.id && selectableZoneNow\(selectedZone\.id\)\?\.has_seats\) \{\s*setSeatPickerOpen\(true\);/);
   // GA: the stepper edits the draft for the selected zone, confirmed by the one primary action.
-  assert.match(gaBar, /selectedZone\.has_seats \? null : \([\s\S]*?<GaZoneStepper[\s\S]*?quantity=\{getDraftQuantity\(selectedZone\.id\)\}[\s\S]*?onIncrement=\{\(\) => incrementGaDraft\(selectedZone\)\}/);
+  assert.match(gaBar, /selectedZone\.has_seats \? null : \([\s\S]*?<GaZoneStepper[\s\S]*?quantity=\{getDraftQuantity\(selectedZone\.id\)\}[\s\S]*?onIncrement=\{\(\) => incrementGaDraft\(selectedZone\.id\)\}/);
   assert.match(gaBar, /primaryAction=\{primaryAction\}/);
   // No invented cap: the only quantity rule is the existing non-negative draft.
   assert.doesNotMatch(route + options, /MAX_(TICKETS|QUANTITY)|maxQuantity|quantity >= \d/);

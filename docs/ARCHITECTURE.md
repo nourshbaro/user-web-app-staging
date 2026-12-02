@@ -519,6 +519,34 @@ request authorities, loading, error and empty states. Nothing is persisted.
   `notOnSale` discards the stale draft, and the screen is already showing
   the fresh status. The backend stays authoritative for any race after that
   check.
+- **Sold-out zones (`zones[].sold_out`, `docs/API_INTEGRATION.md` §7):** the
+  rules live with the other selection rules in `src/lib/ticketSelection.ts`
+  (`isZoneSoldOut`, `nextSelectedZone`, `soldOutAcquisitions`); the screen
+  stays the single selection owner. Only `sold_out === true` counts.
+  - `selectZone` (the entry point for zone rows and the stadium map),
+    `incrementGaDraft` and the reserved-seat picker read the latest accepted
+    zones for the current route before accepting input. Rows and map markers are
+    also disabled (`disabled`, `aria-disabled`, no `onPress`/`onClick`) and
+    carry a "Sold Out" text label, a dashed outline and the disabled palette;
+    sold-out zones are never hidden. Decreasing a GA draft stays available.
+  - `loadMatch` (initial load, pull-to-refresh, pre-commit re-read) uses
+    `nextSelectedZone`: the first selectable zone is pre-selected; a current
+    zone that is now sold out is deselected (seat draft dropped via
+    `commitZone`) and its seat picker closes. Unsent GA increases in sold-out
+    zones are dropped. Pending reductions, removals and drafts for other zones
+    stay available to confirm even when no zone is selected. A later
+    `sold_out: false` restores normal eligibility.
+  - `executeSelectionCommit` requires `latestZones`, the zones of the match
+    `confirmStillOnSale` just re-read. A plan step that would acquire
+    inventory in a sold-out zone (new GA line, GA increase, new seats) stops
+    the whole commit with zero cart calls (`soldOut`, info toast). Lowering or
+    removing an existing line is not blocked.
+  - Existing cart lines, reservation ids, checkout session and expiry are
+    never touched by the flag. The Cart screen's quantity stepper
+    (`useCartLineActions.setQuantity`) has no zone `sold_out` data. It submits
+    the existing quantity PATCH and verifies the published cart. A rejection
+    goes through the existing error UI. Live sold-out rejection on this endpoint
+    has not been verified.
 - **v3 presentation** (all state stays in `match/[id].tsx`):
   - the stadium map is collapsed by default behind "Show map / Hide map";
     visibility is presentation state only (no refetch; the map-size probe and

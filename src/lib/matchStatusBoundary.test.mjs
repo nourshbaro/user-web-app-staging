@@ -96,6 +96,8 @@ function harness(initialStatus) {
       screenMatch = current; // the screen re-renders from the fresh match
       return isPurchasableMatchStatus(current.status);
     },
+    // As the screen: the zones of the match that re-read just returned.
+    latestZones: () => screenMatch?.stadium?.zones ?? null,
   };
   return { backend, cartCalls, ops, screen: () => screenMatch };
 }

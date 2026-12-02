@@ -468,6 +468,21 @@ Full state model: `docs/ARCHITECTURE.md` §8.
   (`docs/ARCHITECTURE.md` §8).
 - The stadium map is a backend-provided image (SVG or raster) plus zone
   polygons; the client does not own stadium geometry.
+- **Sold-out zones (backend contract, supplied 2026-12-01; not yet observed
+  on staging by this repository):** `GET /matches/single/{id}` returns
+  `data.stadium.zones[]` with `available` (number) and `sold_out` (boolean),
+  e.g. `{ "id": 13, "name": "Zone A", "has_seats": false, "price": "10.00",
+  "currency": "USD", "capacity": null, "available": 2977, "sold_out": false }`.
+  `sold_out` is the authoritative indicator; the app does not derive its own
+  flag from `available` or `capacity`. `matchesService.details` passes zones
+  through unchanged (`ApiZone.available` / `ApiZone.sold_out`), including in
+  the read cache. `isZoneSoldOut` (`src/lib/ticketSelection.ts`) treats only
+  the boolean `true` as sold out; an absent flag (legacy response) or a
+  malformed value (e.g. the string `"false"`) keeps the previous behavior.
+  A sold-out zone stays listed but cannot start a new selection, a GA
+  increase, new seats, or a cart addition (`docs/ARCHITECTURE.md` §7). It
+  never removes or edits a reservation already in the cart. The backend add
+  remains authoritative for races; its public message is shown unchanged.
 
 ---
 

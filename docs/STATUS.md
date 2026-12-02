@@ -64,6 +64,20 @@
   the iOS development client and verify push; commit approval; the backend
   dependencies below.
 
+## Sold-out zone enforcement (2026-12-01)
+
+Backend `data.stadium.zones[].sold_out` now blocks new selection on Match
+Details (`docs/API_INTEGRATION.md` §7, `docs/ARCHITECTURE.md` §7). Changed:
+`src/types.ts`, `src/lib/ticketSelection.ts`, `src/app/match/[id].tsx`,
+`src/components/match/TicketOptions.tsx`, `src/i18n/messages/{en,ar}.ts`; new
+`src/lib/zoneSoldOut.test.mjs`. The existing commit harnesses and Match Details
+tests also cover the updated selection boundaries.
+
+Offline fixtures cover a sold-out refresh, zero mutation calls for a blocked
+mixed commit, preservation of reductions and removals, and English and Arabic
+labels. Device, Expo web, screen-reader and live backend behavior require
+separate verification.
+
 ## iOS Firebase startup fix (2026-11-19)
 
 - **Symptom:** on iOS, Expo Router startup threw "No Firebase App

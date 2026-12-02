@@ -174,6 +174,14 @@ export type ApiZone = {
   price: string;
   currency: string;
   capacity?: string | null;
+  /** Remaining inventory as reported by `GET /matches/single/{id}`; informational only. */
+  available?: number | null;
+  /**
+   * Backend sold-out flag (`data.stadium.zones[].sold_out`). Only an explicit
+   * `true` blocks new selection (`isZoneSoldOut`); absent or malformed values
+   * keep the legacy behavior. The backend stays authoritative at cart add.
+   */
+  sold_out?: boolean;
 };
 
 export type ApiSeat = {

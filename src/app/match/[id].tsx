@@ -68,7 +68,10 @@ import {
   gaCartChanges,
   isPurchasableMatchStatus,
   isSeatSelectable,
+  isZoneSoldOut,
   matchDetailExperience,
+  nextSelectedZone,
+  pruneSoldOutGaDrafts,
   resolveDraftQuantity,
   seatVisualState,
   selectionActionKind,
@@ -191,6 +194,7 @@ export default function MatchDetail() {
   const seatRequestAuthority = useMemo(() => createRequestAuthority(), []);
   const selectedZoneRef = useRef<ApiZone | null>(null);
   const selectedZoneMatchIdRef = useRef<string | null>(null);
+  const latestZonesRef = useRef<{ matchId: string; zones: readonly ApiZone[] } | null>(null);
   const auth = useAuth();
   const cart = useCart();
   // The shared CartContext gate (not screen-local): an unknown cart outcome on
@@ -212,6 +216,10 @@ export default function MatchDetail() {
     () => cartLinesByZone(cart.items, String(id ?? "")),
     [cart.items, id],
   );
+  const cartByZoneRef = useRef(cartByZone);
+  useLayoutEffect(() => {
+    cartByZoneRef.current = cartByZone;
+  }, [cartByZone]);
   const cartItemsSignature = useMemo(
     () =>
       cart.items
@@ -261,6 +269,12 @@ export default function MatchDetail() {
   });
   const matchBelongsToRoute = matchIdentity === routeMatchId;
   const zones = matchBelongsToRoute ? (match?.stadium?.zones ?? []) : [];
+  const selectableZoneNow = (zoneId: number) => {
+    const snapshot = latestZonesRef.current;
+    if (snapshot?.matchId !== routeMatchId) return null;
+    const zone = snapshot.zones.find((item) => item.id === zoneId);
+    return zone && !isZoneSoldOut(zone) ? zone : null;
+  };
   const mapImageUrl = storageUrl(
     matchBelongsToRoute
       ? (match?.stadium?.mapImageUrl ?? match?.stadium?.map_image)
@@ -317,14 +331,27 @@ export default function MatchDetail() {
               : null;
           // Zones may still be present on a live/completed match; they are
           // never selectable unless the match is scheduled (no seat loads either).
+          // A zone the latest response reports sold out is never (re)selected.
+          const latestZones = data.stadium?.zones ?? [];
           const nextZone = !isPurchasableMatchStatus(data.status)
             ? null
-            : (data.stadium?.zones?.find((zone) => zone.id === currentZone?.id) ??
-              data.stadium?.zones?.[0] ??
-              null);
+            : nextSelectedZone(latestZones, currentZone?.id);
+          const soldOutZoneIds = new Set(
+            latestZones.filter(isZoneSoldOut).map((zone) => zone.id),
+          );
+          latestZonesRef.current = { matchId: requestIdentity, zones: latestZones };
           setMatch(data);
           setMatchIdentity(requestIdentity);
           commitZone(nextZone, requestIdentity);
+          // Sold out since the last read: close its seat picker and drop
+          // unsent GA increases for it. Keep pending reductions and removals.
+          if (currentZone && soldOutZoneIds.has(currentZone.id)) {
+            setSeatPickerOpen(false);
+          }
+          if (soldOutZoneIds.size) {
+            const currentCart = cartByZoneRef.current;
+            setDraftQuantities((current) => pruneSoldOutGaDrafts(current, soldOutZoneIds, currentCart));
+          }
           return data;
         })
         .catch((err) => {
@@ -371,6 +398,7 @@ export default function MatchDetail() {
 
   useLayoutEffect(() => {
     matchRequestAuthority.invalidate(routeMatchId);
+    return () => { latestZonesRef.current = null; };
   }, [matchRequestAuthority, routeMatchId]);
 
   useEffect(() => {
@@ -486,7 +514,11 @@ export default function MatchDetail() {
     });
   };
 
-  const incrementGaDraft = (zone: ApiZone) => {
+  const incrementGaDraft = (zoneId: number) => {
+    // Judged on the latest match read, not the (possibly stale) selected copy.
+    // Decrementing stays available: it only lowers an existing draft/line.
+    const zone = selectableZoneNow(zoneId);
+    if (!zone) return;
     commitZone(zone, routeMatchId);
     setStadiumFocusedZone(null);
     setDraftQuantity(zone.id, getDraftQuantity(zone.id) + 1);
@@ -525,6 +557,8 @@ export default function MatchDetail() {
           : null,
     };
     setIsCommitting(true);
+    // The match the pre-commit re-read returned; its zones decide sold-out.
+    let reread: ApiMatchDetail | null = null;
     try {
       const outcome = await executeSelectionCommit(plan, {
         addZone: (zoneId, quantity) =>
@@ -546,8 +580,10 @@ export default function MatchDetail() {
         confirmStillOnSale: async () => {
           const current = await loadMatch(true, true);
           if (!current) throw new Error("Match status could not be verified.");
+          reread = current;
           return isPurchasableMatchStatus(current.status);
         },
+        latestZones: () => reread?.stadium?.zones ?? null,
       });
       const failureKind =
         outcome.status === "failed"
@@ -580,6 +616,17 @@ export default function MatchDetail() {
           variant: "info",
           title: i18n.t("selection.notOnSale.title"),
           message: i18n.t("selection.notOnSale.message"),
+        });
+        return;
+      }
+      // A zone sold out since the screen loaded: nothing was sent. The re-read
+      // (loadMatch) already deselected it, closed its seat picker (dropping
+      // the seat draft) and pruned GA increases for sold-out zones.
+      if (outcome.status === "soldOut") {
+        toast.showToast({
+          variant: "info",
+          title: i18n.t("selection.soldOut.title"),
+          message: i18n.t("selection.soldOut.message"),
         });
         return;
       }
@@ -641,7 +688,8 @@ export default function MatchDetail() {
   };
 
   const toggleSeat = (seat: ApiSeat) => {
-    if (isCommitting || !isSeatSelectable(seat, cartSeatIds)) return;
+    if (isCommitting || !selectedZone || selectedZoneRef.current?.id !== selectedZone.id ||
+        !selectableZoneNow(selectedZone.id)?.has_seats || !isSeatSelectable(seat, cartSeatIds)) return;
     setSelectedSeatsIdentity(activeZoneIdentity);
     setSelectedSeats(
       (current) =>
@@ -742,10 +790,15 @@ export default function MatchDetail() {
   const labels = matchLabels(match, i18n);
 
   const selectZone = (
-    zone: ApiZone,
+    requestedZone: ApiZone,
     revealInList = false,
     fromStadium = false,
   ) => {
+    // The one selection entry point for the zone list and the stadium map:
+    // a zone the latest match read reports sold out cannot be selected,
+    // whatever control (or stale zone copy) asked for it.
+    const zone = selectableZoneNow(requestedZone.id);
+    if (!zone) return;
     commitZone(zone, routeMatchId);
     setStadiumFocusedZone(
       fromStadium ? { matchId: routeMatchId, zoneId: zone.id } : null,
@@ -954,7 +1007,7 @@ export default function MatchDetail() {
     );
   }
 
-  const zoneBar = !selectedZone ? null : selectedZone.has_seats && !needsCartReconcile ? (
+  const zoneBar = !selectedZone && gaChanges.length === 0 ? null : selectedZone?.has_seats && !needsCartReconcile ? (
     <TransactionBar
       stacked
       leading={
@@ -970,7 +1023,11 @@ export default function MatchDetail() {
       note={gaChanges.length ? i18n.t("selection.otherPending") : undefined}
       primaryAction={{
         label: i18n.t("tickets.chooseSeats"),
-        onPress: () => setSeatPickerOpen(true),
+        onPress: () => {
+          if (selectedZoneRef.current?.id === selectedZone.id && selectableZoneNow(selectedZone.id)?.has_seats) {
+            setSeatPickerOpen(true);
+          }
+        },
         accessibilityHint: i18n.t("tickets.zone.selectHint"),
       }}
     />
@@ -979,7 +1036,7 @@ export default function MatchDetail() {
       stacked
       accessory={reconcileNotice}
       leading={
-        selectedZone.has_seats ? null : (
+        !selectedZone || selectedZone.has_seats ? null : (
           <View style={local.barRow}>
             <View style={local.barInfo}>
               <AppText variant="bodyStrong" numberOfLines={1} style={local.barTitle}>{selectedZone.name}</AppText>
@@ -991,7 +1048,7 @@ export default function MatchDetail() {
               zoneName={selectedZone.name}
               quantity={getDraftQuantity(selectedZone.id)}
               disabled={isCommitting}
-              onIncrement={() => incrementGaDraft(selectedZone)}
+              onIncrement={() => incrementGaDraft(selectedZone.id)}
               onDecrement={() => decrementGaDraft(selectedZone)}
             />
           </View>
@@ -1078,7 +1135,7 @@ export default function MatchDetail() {
                   viewHeight={mapViewHeight}
                   onSelectZone={(zone) => selectZone(zone, true, true)}
                 />
-                <MapLegend />
+                <MapLegend showSoldOut={zones.some(isZoneSoldOut)} />
               </PhysicalLayout>
             ) : null}
 
@@ -1111,7 +1168,11 @@ export default function MatchDetail() {
                   // A GA draft that differs from the cart stays visible on its
                   // row after another zone is selected, so it is never hidden.
                   const gaDraft = zone.has_seats ? null : gaChanges.find((change) => change.zoneId === zone.id);
+                  // Kept visible with its price; the text label (not colour
+                  // alone) and the disabled row say it cannot be selected.
+                  const soldOut = isZoneSoldOut(zone);
                   const detail = [
+                    soldOut ? i18n.t("tickets.soldOut") : null,
                     kindLabel,
                     gaDraft
                       ? i18n.plural("tickets.selected", getDraftQuantity(zone.id))
@@ -1137,6 +1198,7 @@ export default function MatchDetail() {
                         detail={detail}
                         priceLabel={price}
                         selected={selected}
+                        soldOut={soldOut}
                         first={index === 0}
                         onPress={() => selectZone(zone)}
                         accessibilityLabel={i18n.t("tickets.zone.a11y", {
@@ -1146,9 +1208,11 @@ export default function MatchDetail() {
                           unit: unitLabel,
                         })}
                         accessibilityHint={
-                          zone.has_seats
-                            ? i18n.t("tickets.zone.selectHint")
-                            : i18n.t("tickets.zone.gaHint")
+                          soldOut
+                            ? undefined
+                            : zone.has_seats
+                              ? i18n.t("tickets.zone.selectHint")
+                              : i18n.t("tickets.zone.gaHint")
                         }
                       />
                     </View>
@@ -1226,13 +1290,17 @@ const mapToggleStyles = {
 };
 
 /** v3 map legend: kinds of zone and the current selection. Decorative text. */
-function MapLegend() {
+function MapLegend({ showSoldOut = false }: { showSoldOut?: boolean }) {
   const theme = useTheme();
   const i18n = useI18n();
   const items = [
     { key: "reserved", label: i18n.t("stadium.legend.reserved"), fill: zoneKindFill("reserved", theme.colors), border: true },
     { key: "ga", label: i18n.t("stadium.legend.ga"), fill: zoneKindFill("ga", theme.colors), border: true },
     { key: "selected", label: i18n.t("stadium.legend.selected"), fill: theme.colors.actionPrimary, border: false },
+    // Only when the backend reported a sold-out zone for this match.
+    ...(showSoldOut
+      ? [{ key: "soldOut", label: i18n.t("tickets.soldOut"), fill: theme.colors.disabledSurface, border: true }]
+      : []),
   ];
   return (
     <View style={legendStyles.row}>
@@ -1243,6 +1311,7 @@ function MapLegend() {
               legendStyles.swatch,
               { backgroundColor: item.fill },
               item.border ? { borderWidth: 1, borderColor: theme.colors.border } : null,
+              item.key === "soldOut" ? { borderStyle: "dashed" as const, borderColor: theme.colors.disabledText } : null,
             ]}
           />
           <AppText variant="caption" tone="muted">{item.label}</AppText>
@@ -1264,6 +1333,8 @@ function zoneKindFill(kind: "reserved" | "ga", colors: ThemeColors) {
 }
 
 function zoneColors(zone: ApiZone, active: boolean, colors: ThemeColors) {
+  // Sold out: the disabled surface, never the selection colour.
+  if (isZoneSoldOut(zone)) return { fill: colors.disabledSurface, fillOpacity: 0.85, stroke: colors.disabledText };
   if (active) return { fill: colors.actionPrimary, fillOpacity: 0.7, stroke: colors.actionPrimary };
   return {
     fill: zoneKindFill(zone.has_seats ? "reserved" : "ga", colors),
@@ -1538,6 +1609,7 @@ function ZoneMap({
           const points = getDisplayZonePoints(zone);
           if (!points.length) return null;
           const active = zone.id === selectedZoneId;
+          const soldOut = isZoneSoldOut(zone);
           const paint = zoneColors(zone, active, theme.colors);
           const center = getZoneCentroid(zone, viewHeight);
 
@@ -1545,8 +1617,8 @@ function ZoneMap({
             "g",
             {
               key: zone.id,
-              onClick: () => onSelectZone(zone),
-              style: { cursor: "pointer" },
+              onClick: soldOut ? undefined : () => onSelectZone(zone),
+              style: { cursor: soldOut ? "not-allowed" : "pointer" },
             },
             createElement("polygon", {
               points: points.map((point) => `${point.x},${point.y}`).join(" "),
@@ -1555,6 +1627,7 @@ function ZoneMap({
               stroke: paint.stroke,
               strokeWidth: active ? 2.5 : 1,
               strokeOpacity: active ? 0.9 : 0.6,
+              strokeDasharray: soldOut ? "4 3" : undefined,
             }),
             createElement(
               "text",
@@ -1572,7 +1645,29 @@ function ZoneMap({
               },
               getZoneLabel(zone.name),
             ),
-            createElement("title", null, zone.name),
+            soldOut
+              ? createElement(
+                  "text",
+                  {
+                    x: center.x,
+                    y: center.y + 20,
+                    textAnchor: "middle",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    fill: "#FFFFFF",
+                    stroke: "rgba(0,0,0,0.65)",
+                    strokeWidth: 4,
+                    paintOrder: "stroke",
+                    style: { pointerEvents: "none", userSelect: "none" },
+                  },
+                  i18n.t("tickets.soldOut"),
+                )
+              : null,
+            createElement(
+              "title",
+              null,
+              soldOut ? i18n.t("stadium.zone.soldOutA11y", { zone: zone.name }) : zone.name,
+            ),
           );
         }),
       ),
@@ -1623,6 +1718,7 @@ function ZoneMap({
               fillOpacity={paint.fillOpacity}
               stroke={paint.stroke}
               strokeWidth={active ? 2.5 : 1}
+              strokeDasharray={isZoneSoldOut(zone) ? "4 3" : undefined}
             />
           );
         })}
@@ -1634,7 +1730,8 @@ function ZoneMap({
           <Pressable
             key={`shape-touch-${zone.id}`}
             accessible={false}
-            onPress={() => onSelectZone(zone)}
+            disabled={isZoneSoldOut(zone)}
+            onPress={isZoneSoldOut(zone) ? undefined : () => onSelectZone(zone)}
             style={[
               local.zoneShape,
               {
@@ -1671,14 +1768,19 @@ function ZoneMap({
           Math.min(height - markerHeight - 6, centerY - markerHeight / 2),
         );
         const active = zone.id === selectedZoneId;
+        const soldOut = isZoneSoldOut(zone);
         return (
           <Pressable
             key={zone.id}
-            onPress={() => onSelectZone(zone)}
+            disabled={soldOut}
+            onPress={soldOut ? undefined : () => onSelectZone(zone)}
             accessibilityRole="button"
-            accessibilityLabel={zone.name}
-            accessibilityState={{ selected: active }}
+            accessibilityLabel={
+              soldOut ? i18n.t("stadium.zone.soldOutA11y", { zone: zone.name }) : zone.name
+            }
+            accessibilityState={{ selected: active, disabled: soldOut }}
             aria-selected={active}
+            aria-disabled={soldOut}
             hitSlop={6}
             style={[
               local.zoneMarker,
@@ -1688,9 +1790,10 @@ function ZoneMap({
                 width: markerWidth,
                 minHeight: markerHeight,
                 paddingHorizontal: compact ? 5 : 6,
-                borderColor: active ? theme.colors.actionPrimary : theme.colors.border,
-                backgroundColor: active ? theme.colors.actionPrimary : theme.colors.surface,
+                borderColor: active ? theme.colors.actionPrimary : soldOut ? theme.colors.disabledText : theme.colors.border,
+                backgroundColor: active ? theme.colors.actionPrimary : soldOut ? theme.colors.disabledSurface : theme.colors.surface,
               },
+              soldOut && { borderStyle: "dashed" as const },
             ]}
           >
             <View
@@ -1708,6 +1811,8 @@ function ZoneMap({
                 { color: theme.colors.textStrong },
                 compact && local.zoneMarkerTextCompact,
                 active && local.zoneMarkerTextActive,
+                // Shape, not colour alone: a sold-out marker name is struck through.
+                soldOut && { color: theme.colors.disabledText, textDecorationLine: "line-through" as const },
               ]}
             >
               {compactZoneName(zone.name)}

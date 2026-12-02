@@ -33,6 +33,12 @@ type ZoneRowProps = {
   detail: string;
   priceLabel: string;
   selected: boolean;
+  /**
+   * Backend reported the zone sold out: the row stays visible (name, price)
+   * but is disabled for every input method and its detail carries the
+   * "Sold out" text. The screen's `selectZone` enforces the same rule.
+   */
+  soldOut?: boolean;
   first: boolean;
   onPress: () => void;
   accessibilityLabel: string;
@@ -44,44 +50,55 @@ type ZoneRowProps = {
  * radio; it holds no nested controls (the GA quantity stepper lives in the
  * screen's action bar for the selected zone).
  */
-export function ZoneRow({ name, detail, priceLabel, selected, first, onPress, accessibilityLabel, accessibilityHint }: ZoneRowProps) {
+export function ZoneRow({ name, detail, priceLabel, selected, soldOut = false, first, onPress, accessibilityLabel, accessibilityHint }: ZoneRowProps) {
   const theme = useTheme();
   const brand = theme.colors.tones.brand;
   return (
     <Pressable
-      onPress={onPress}
+      onPress={soldOut ? undefined : onPress}
+      disabled={soldOut}
       accessibilityRole="radio"
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ checked: selected }}
+      accessibilityState={{ checked: selected, disabled: soldOut }}
       aria-checked={selected}
+      aria-disabled={soldOut}
       style={({ pressed }) => [
         local.row,
         !first && { borderTopWidth: 1, borderTopColor: theme.colors.hairline },
         { backgroundColor: selected ? brand.bg : "transparent" },
-        pressed && !selected && { backgroundColor: theme.colors.surfaceSecondary },
+        pressed && !selected && !soldOut && { backgroundColor: theme.colors.surfaceSecondary },
       ]}
     >
-      <RadioMark selected={selected} />
+      <RadioMark selected={selected} disabled={soldOut} />
       <View style={local.copy}>
-        <AppText variant="bodyStrong" numberOfLines={2}>{name}</AppText>
+        <AppText variant="bodyStrong" numberOfLines={2} style={soldOut ? { color: theme.colors.disabledText } : undefined}>{name}</AppText>
         <AppText variant="meta" tone="muted" numberOfLines={2} style={local.detail}>{detail}</AppText>
       </View>
-      <AppText variant="bodyStrong" style={local.price}>{priceLabel}</AppText>
+      <AppText
+        variant="bodyStrong"
+        style={[local.price, soldOut && { color: theme.colors.disabledText }]}
+      >
+        {priceLabel}
+      </AppText>
     </Pressable>
   );
 }
 
 /** 22pt radio ring with a 10pt dot: shape, not colour alone, marks selection. */
-export function RadioMark({ selected }: { selected: boolean }) {
+export function RadioMark({ selected, disabled = false }: { selected: boolean; disabled?: boolean }) {
   const theme = useTheme();
-  const ring = selected ? theme.colors.actionPrimary : theme.colors.textMuted;
+  const ring = selected ? theme.colors.actionPrimary : disabled ? theme.colors.disabledText : theme.colors.textMuted;
   return (
     <View
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
-      style={[local.radio, { borderColor: ring }]}
+      style={[
+        local.radio,
+        { borderColor: ring },
+        disabled && { backgroundColor: theme.colors.disabledSurface, borderStyle: "dashed" as const },
+      ]}
     >
       {selected ? <View style={[local.radioDot, { backgroundColor: theme.colors.actionPrimary }]} /> : null}
     </View>

@@ -73,6 +73,8 @@ function fakeOwner({ sessionId = "S1", lines = [] } = {}) {
     currentSessionId: () => state.sessionId,
     // The match is re-read before any mutation; scheduled unless a test says otherwise.
     confirmStillOnSale: async () => { state.statusChecks = (state.statusChecks ?? 0) + 1; return state.onSale ?? true; },
+    // Zones of that re-read; none sold out unless a test says otherwise.
+    latestZones: () => state.latestZones ?? [],
   };
   return { state, ops };
 }

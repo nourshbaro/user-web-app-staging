@@ -18,6 +18,80 @@ export type ZoneCartLine = {
 
 type ZoneRef = { id: number; has_seats: boolean };
 
+/* ------------------------------------------------------------------------ *
+ * Zone availability (backend `stadium.zones[].sold_out`).
+ * ------------------------------------------------------------------------ */
+
+/** Structural subset of a single-match zone that carries the backend sold-out flag. */
+export type ZoneAvailabilityRef = { id: number; sold_out?: unknown };
+
+/**
+ * Whether the backend reported this zone as sold out. Only the boolean `true`
+ * counts: a missing flag (legacy response) or a malformed value such as the
+ * string "false" keeps the zone's existing behavior. This only stops NEW
+ * selection; it never touches inventory already held in the cart.
+ */
+export function isZoneSoldOut(zone: { sold_out?: unknown } | null | undefined) {
+  return zone?.sold_out === true;
+}
+
+/** The first zone a new selection may start on (skips sold-out zones), or null. */
+export function firstSelectableZone<Zone extends ZoneAvailabilityRef>(zones: readonly Zone[] | null | undefined) {
+  return zones?.find((zone) => !isZoneSoldOut(zone)) ?? null;
+}
+
+/**
+ * Which zone the screen keeps selected after a fresh match read.
+ * - The current zone stays selected while the latest response still offers it.
+ * - A current zone that the latest response reports sold out is dropped
+ *   (null), so a stale selector can never start a new reservation.
+ * - With no current zone (first load) or one that disappeared, the first
+ *   zone that is not sold out is pre-selected, as before.
+ */
+export function nextSelectedZone<Zone extends ZoneAvailabilityRef>(
+  zones: readonly Zone[] | null | undefined,
+  currentZoneId: number | null | undefined,
+): Zone | null {
+  const current = currentZoneId === null || currentZoneId === undefined
+    ? undefined
+    : zones?.find((zone) => zone.id === currentZoneId);
+  if (current) return isZoneSoldOut(current) ? null : current;
+  return firstSelectableZone(zones);
+}
+
+/**
+ * Zones in the plan that would ACQUIRE new inventory although the latest
+ * match response reports them sold out: a new GA line, a GA quantity
+ * increase, or new reserved seats. Lowering or removing an existing line is
+ * not an acquisition and is never blocked here.
+ */
+export function soldOutAcquisitions(plan: CommitPlan, zones: readonly ZoneAvailabilityRef[] | null | undefined) {
+  const soldOut = new Set((zones ?? []).filter(isZoneSoldOut).map((zone) => zone.id));
+  const blocked = new Set<number>();
+  for (const change of plan.gaChanges) {
+    const acquires = change.action === "add" || (change.action === "update" && change.to > change.from);
+    if (acquires && soldOut.has(change.zoneId)) blocked.add(change.zoneId);
+  }
+  if (plan.seats && plan.seats.seatIds.length && soldOut.has(plan.seats.zoneId)) blocked.add(plan.seats.zoneId);
+  return [...blocked];
+}
+
+/** Drop unsent increases for sold-out zones while keeping reductions and removals. */
+export function pruneSoldOutGaDrafts(
+  drafts: Map<number, number>,
+  soldOutZoneIds: ReadonlySet<number>,
+  cartByZone: ReadonlyMap<number, ZoneCartLine>,
+) {
+  let next = drafts;
+  for (const zoneId of soldOutZoneIds) {
+    const quantity = drafts.get(zoneId);
+    if (quantity === undefined || quantity <= (cartByZone.get(zoneId)?.quantity ?? 0)) continue;
+    if (next === drafts) next = new Map(drafts);
+    next.delete(zoneId);
+  }
+  return next;
+}
+
 /**
  * The quantity the GA stepper shows: the user's untouched draft falls back to
  * the committed cart quantity, so returning to the screen shows real cart
@@ -382,6 +456,13 @@ export type CommitOps<Item extends CartLineLike> = {
    * commit a selection without it.
    */
   confirmStillOnSale: () => Promise<boolean>;
+  /**
+   * The zones of the match `confirmStillOnSale` just re-read. Checked before
+   * the first cart mutation: any step that would acquire inventory in a zone
+   * now reported `sold_out: true` stops the whole commit with nothing sent.
+   * Required, so a stale screen snapshot can never stand in for it.
+   */
+  latestZones: () => readonly ZoneAvailabilityRef[] | null | undefined;
 };
 
 export type CommitOutcome =
@@ -393,6 +474,8 @@ export type CommitOutcome =
   | { status: "failed"; completedSteps: number; error: unknown }
   /** The re-read match is no longer scheduled. Nothing was sent to the cart. */
   | { status: "notOnSale" }
+  /** The re-read match reports a zone the plan would acquire as sold out. Nothing was sent to the cart. */
+  | { status: "soldOut"; zoneIds: number[] }
   /** The match could not be re-read. Nothing was sent to the cart. */
   | { status: "statusUnverified"; error: unknown };
 
@@ -456,6 +539,10 @@ export async function executeSelectionCommit<Item extends CartLineLike>(
   } catch (error) {
     return { status: "statusUnverified", error };
   }
+  // Same fresh read: a zone that sold out since the screen loaded cannot
+  // receive new inventory. Decreases and removals are not blocked.
+  const soldOutZoneIds = soldOutAcquisitions(plan, ops.latestZones());
+  if (soldOutZoneIds.length) return { status: "soldOut", zoneIds: soldOutZoneIds };
 
   const steps: (() => Promise<Publication<Item>>)[] = plan.gaChanges.map((change) => {
     if (change.action === "add") return () => ops.addZone(change.zoneId, change.to);
@@ -512,6 +599,8 @@ export function commitEffects(outcome: CommitOutcome, failureKind: TicketErrorKi
   // Nothing reached the cart, so there is nothing to reconcile.
   if (outcome.status === "notOnSale") return { success: false, needsReconcile: false, discardDraft: true };
   if (outcome.status === "statusUnverified") return { success: false, needsReconcile: false, discardDraft: false };
+  // Nothing was sent; the screen drops only the sold-out zones' drafts.
+  if (outcome.status === "soldOut") return { success: false, needsReconcile: false, discardDraft: false };
   return { success: false, needsReconcile: failureNeedsReconcile(failureKind ?? "generic"), discardDraft: false };
 }
 
