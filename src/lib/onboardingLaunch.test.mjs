@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import test from "node:test";
 import { decideLaunchOnboarding, resolvedInitialRouteName, serializeOnboardingCompleted } from "./onboarding.ts";
 import { notificationMatchId } from "./notificationTarget.ts";
@@ -8,8 +9,8 @@ import { notificationMatchId } from "./notificationTarget.ts";
  * Deterministic cold-start race coverage (Codex finding). The fake container
  * ref reproduces what Expo Router exposes on a native cold start: before the
  * container is ready the focused route looks like Home (`index`, i.e. the
- * default "/" pathname); only the `ready` event reveals the resolved initial
- * destination.
+ * default "/" pathname); only the container's mount `state` emission reveals
+ * the resolved initial destination (Expo Router 58.0.33 has no `ready` event).
  */
 function coldStart({ apparent = "index", resolved, readyAtStart = false }) {
   let ready = readyAtStart;
@@ -18,11 +19,15 @@ function coldStart({ apparent = "index", resolved, readyAtStart = false }) {
   const ref = {
     isReady: () => ready,
     addListener(event, callback) {
-      assert.equal(event, "ready");
+      assert.equal(event, "state");
       listeners.push(callback);
       return () => {
         listeners = listeners.filter((listener) => listener !== callback);
       };
+    },
+    removeListener(event, callback) {
+      assert.equal(event, "state");
+      listeners = listeners.filter((listener) => listener !== callback);
     },
     getCurrentRoute: () => (current ? { name: current } : undefined),
   };
@@ -94,7 +99,7 @@ test("3. a genuinely resolved Home launch shows onboarding to an eligible signed
   // Even a real Home launch waits for readiness before deciding.
   assert.equal(beforeReady, null);
   assert.deepEqual(decision, { show: true, offerNotifications: true });
-  assert.equal(launch.listenerCount(), 0, "the ready listener is removed");
+  assert.equal(launch.listenerCount(), 0, "the state listener is removed");
   // The pre-prompt is part of first run whenever push exists, even if the OS
   // already decided (it was silently skipped before); "Turn on" then does not re-ask.
   const granted = await run(coldStart({ resolved: "index" }), { readPermission: async () => "granted" });
@@ -191,6 +196,8 @@ test("the gate shows onboarding only from the final launch decision, never from 
   assert.equal(gate.match(/setState\([^)]*"visible"/g)?.length, 1);
   assert.match(gate, /setState\(decision\.show \? "visible" : "hidden"\);/);
   assert.match(gate, /navigation: navigationRef,/);
+  assert.match(gate, /launchRef\.current\?\.abort\(\)/);
+  assert.match(gate, /if \(launch\.signal\.aborted\) return;/);
   assert.match(gate, /const navigationRef = useNavigationContainerRef\(\);/);
   assert.match(gate, /readLaunchNotificationTarget: async \(\) => notificationMatchId\(await getInitialNotificationData\(\)\),/);
   // The pathname is used only to step aside after showing, not to decide.
@@ -200,4 +207,83 @@ test("the gate shows onboarding only from the final launch decision, never from 
   // Bypass is not completion; only an existing user or finishing writes the flag.
   assert.equal(gate.match(/storage\.set\(ONBOARDING_STORAGE_KEY/g)?.length, 2);
   assert.match(gate, /decision\.reason === "existing-user"/);
+});
+
+function routerContainer() {
+  // The exact ref object `useNavigationContainerRef()` returns (expo-router's
+  // global navigationRef is created by this factory). The gate subscribes
+  // before the root container attaches; the container's mount emission must
+  // still reach it, and the "ready" event it used to wait for no longer exists.
+  const require = createRequire(import.meta.url);
+  const { createNavigationContainerRef } = require("expo-router/build/react-navigation/core/createNavigationContainerRef.js");
+  const ref = createNavigationContainerRef();
+  const containerListeners = {};
+  let routeReads = 0;
+  const container = {
+    isReady: () => true,
+    addListener(event, callback) {
+      (containerListeners[event] ??= []).push(callback);
+      return () => {
+        containerListeners[event] = containerListeners[event].filter((listener) => listener !== callback);
+      };
+    },
+    removeListener(event, callback) {
+      containerListeners[event] = (containerListeners[event] ?? []).filter((listener) => listener !== callback);
+    },
+    getCurrentRoute: () => {
+      routeReads++;
+      return { name: "match/[id]" };
+    },
+  };
+  return { ref, container, containerListeners, routeReads: () => routeReads };
+}
+
+test("the real Expo Router ref forwards and removes an early listener when navigation attaches", async () => {
+  const { ref, container, containerListeners, routeReads } = routerContainer();
+
+  assert.equal(ref.isReady(), false);
+  const pending = resolvedInitialRouteName(ref);
+  let settled = false;
+  void pending.then(() => { settled = true; });
+  await flush();
+  assert.equal(settled, false, "nothing is read before the container attaches");
+
+  ref.current = container; // BaseNavigationContainer's imperative handle
+  assert.equal(ref.isReady(), true);
+  const [listener] = containerListeners.state;
+  listener({ data: { state: undefined } }); // mount emission
+  assert.equal(await pending, "match/[id]");
+  assert.equal(containerListeners.state.length, 0, "removes the forwarded listener");
+  listener(); // a state event already in dispatch cannot read the route again
+  assert.equal(routeReads(), 1);
+  ref.current = container;
+  assert.equal(containerListeners.state.length, 0, "removes the queued registration too");
+  assert.equal(containerListeners.ready, undefined, "never subscribes to the removed ready event");
+});
+
+test("unmount before or after attachment removes the registration and skips launch checks", async () => {
+  for (const attachBeforeAbort of [false, true]) {
+    const { ref, container, containerListeners, routeReads } = routerContainer();
+    const launch = new AbortController();
+    const pending = decideLaunchOnboarding(deps({ ref }, {
+      readLaunchNotificationTarget: async () => assert.fail("cancelled launch must not read notifications"),
+      readPermission: async () => assert.fail("cancelled launch must not read permission"),
+    }), launch.signal);
+    await flush();
+    if (attachBeforeAbort) ref.current = container;
+    launch.abort();
+    assert.deepEqual(await pending, { show: false, reason: "unresolved" });
+    assert.equal(containerListeners.state?.length ?? 0, 0);
+    ref.current = container;
+    assert.equal(containerListeners.state?.length ?? 0, 0);
+    assert.equal(routeReads(), 0);
+  }
+});
+
+test("the bundled navigation container emits state after attaching its ref and has no ready event", async () => {
+  const source = await readFile(new URL("../../node_modules/expo-router/build/react-navigation/core/BaseNavigationContainer.js", import.meta.url), "utf8");
+  const handle = source.indexOf("useImperativeHandle(ref");
+  const emit = source.indexOf("type: 'state'");
+  assert.ok(handle > 0 && emit > handle, "the ref is attached before the mount state emission");
+  assert.doesNotMatch(source, /type: ['"]ready['"]/);
 });

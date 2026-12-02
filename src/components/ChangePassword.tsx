@@ -8,7 +8,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { ApiError } from "@/services/api";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { TextInput } from "react-native";
+import type { TextInputInstance } from "react-native";
 
 /**
  * Change password (LFA Screen v3 `chpw`, a pushed screen). The one owner of
@@ -30,8 +30,8 @@ export function ChangePassword() {
   const [busy, setBusy] = useState(false);
   // Synchronous: a second press (or Return) before the re-render never submits twice.
   const submitting = useRef(false);
-  const passwordRef = useRef<TextInput>(null);
-  const confirmationRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+  const confirmationRef = useRef<TextInputInstance>(null);
 
   const back = () => {
     if (submitting.current) return;

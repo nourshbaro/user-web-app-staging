@@ -73,30 +73,54 @@ export function isNativePlatform(platform: string) {
 /** The subset of the navigation container ref the launch check reads (never navigates). */
 export type LaunchNavigationRef = {
   isReady(): boolean;
-  addListener(event: "ready", callback: () => void): () => void;
+  addListener(event: "state", callback: () => void): () => void;
+  removeListener(event: "state", callback: () => void): void;
   getCurrentRoute(): { name: string } | undefined;
 };
 
 /**
- * Resolves with the focused route name once the navigation container is ready,
- * i.e. once it has mounted its resolved initial state (deep links included).
- * Nothing is read before that point, so a default "/" can never be mistaken
- * for a Home launch. The listener is attached before checking readiness, so
- * the ready event cannot be missed.
+ * Resolves with the focused route name once the navigation container has
+ * mounted its resolved initial state (deep links included). Nothing is read
+ * before that point, so a default "/" can never be mistaken for a Home launch.
+ *
+ * Expo Router 58.0.33's bundled navigation has no "ready" event: `isReady()`
+ * reports whether the container ref is attached, and the container emits
+ * "state" (from a layout effect, after attaching the ref) when it mounts and
+ * on every change. The listener is attached before checking readiness, so the
+ * mount emission cannot be missed.
  */
-export function resolvedInitialRouteName(ref: LaunchNavigationRef): Promise<string | null> {
+export function resolvedInitialRouteName(ref: LaunchNavigationRef, signal?: AbortSignal): Promise<string | null> {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve(null);
+      return;
+    }
+
     let settled = false;
     let unsubscribe: (() => void) | null = null;
-    const settle = () => {
+    const attachedOnSubscribe = ref.isReady();
+    const cleanup = () => {
+      unsubscribe?.();
+      // Expo Router's early unsubscribe only removes the queued registration.
+      // Once attached, the forwarded callback has its own registration.
+      if (!attachedOnSubscribe && ref.isReady()) ref.removeListener("state", onState);
+    };
+    const settle = (route: string | null) => {
       if (settled) return;
       settled = true;
-      unsubscribe?.();
-      resolve(ref.getCurrentRoute()?.name ?? null);
+      signal?.removeEventListener("abort", cancel);
+      cleanup();
+      resolve(route);
     };
-    unsubscribe = ref.addListener("ready", settle);
-    if (settled) unsubscribe();
-    else if (ref.isReady()) settle();
+    const onState = () => {
+      if (!settled && ref.isReady()) settle(ref.getCurrentRoute()?.name ?? null);
+    };
+    const cancel = () => settle(null);
+
+    signal?.addEventListener("abort", cancel, { once: true });
+    unsubscribe = ref.addListener("state", onState);
+    if (settled) cleanup();
+    else onState();
   });
 }
 
@@ -124,8 +148,9 @@ export type LaunchOnboardingDecision =
  * launch intent is still unknown. Failures never trap the app: they skip
  * onboarding for this launch without marking it completed.
  */
-export async function decideLaunchOnboarding(deps: LaunchCheckDependencies): Promise<LaunchOnboardingDecision> {
+export async function decideLaunchOnboarding(deps: LaunchCheckDependencies, signal?: AbortSignal): Promise<LaunchOnboardingDecision> {
   if (!isNativePlatform(deps.platform)) return { show: false, reason: "web" };
+  if (signal?.aborted) return { show: false, reason: "unresolved" };
 
   let storedFlag: string | null;
   try {
@@ -133,12 +158,14 @@ export async function decideLaunchOnboarding(deps: LaunchCheckDependencies): Pro
   } catch {
     return { show: false, reason: "unreadable" };
   }
+  if (signal?.aborted) return { show: false, reason: "unresolved" };
   if (isOnboardingCompleted(storedFlag)) return { show: false, reason: "completed" };
   if (deps.isAuthenticated) return { show: false, reason: "existing-user" };
 
   // 1. The resolved initial destination (URL-based entries: deep links, auth
   //    and payment returns, /match/[id], …).
-  const initialRoute = await resolvedInitialRouteName(deps.navigation);
+  const initialRoute = await resolvedInitialRouteName(deps.navigation, signal);
+  if (signal?.aborted) return { show: false, reason: "unresolved" };
   const decision = decideOnboarding({
     platform: deps.platform,
     storedFlag,
@@ -155,6 +182,7 @@ export async function decideLaunchOnboarding(deps: LaunchCheckDependencies): Pro
   } catch {
     return { show: false, reason: "unresolved" };
   }
+  if (signal?.aborted) return { show: false, reason: "unresolved" };
   if (launchTarget) return { show: false, reason: "direct-entry" };
 
   let permission: "granted" | "denied" | "undetermined" | null = null;
@@ -163,6 +191,7 @@ export async function decideLaunchOnboarding(deps: LaunchCheckDependencies): Pro
   } catch {
     // Unknown permission: skip the pre-prompt rather than prompt blindly.
   }
+  if (signal?.aborted) return { show: false, reason: "unresolved" };
 
   // 3. Still on Home now? (Anything may have navigated while this resolved.)
   if (!isHomeRouteName(deps.navigation.getCurrentRoute()?.name)) {

@@ -76,7 +76,7 @@ async function retryPreviewMaintenance(): Promise<MaintenanceRecheckResult> {
 function useSystemStatePreviewLinks() {
   useEffect(() => {
     if (!__DEV__) return;
-    const apply = (url: string | null) => {
+    const apply = (url: string | null | undefined) => {
       const next = systemStatePreviewFromUrl(url);
       if (next !== undefined) setSystemStatePreview(next, __DEV__);
     };

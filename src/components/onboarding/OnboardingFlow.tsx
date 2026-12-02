@@ -9,7 +9,7 @@ import { INTRO_PAGE_COUNT, nextOnboardingStep, type OnboardingStep } from "@/lib
 import { StatusBar } from "expo-status-bar";
 import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, BackHandler, Easing, ScrollView, useWindowDimensions, View, type Text } from "react-native";
+import { AccessibilityInfo, Animated, BackHandler, Easing, ScrollView, useWindowDimensions, View, type TextInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /** v3 easing `cubic-bezier(.22,1,.36,1)`. */
@@ -124,7 +124,7 @@ function IntroStep({
   const { height } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const content = INTRO_PAGES[page];
-  const titleRef = useRef<Text>(null);
+  const titleRef = useRef<TextInstance>(null);
   const [enter] = useState(() => new Animated.Value(1));
   const last = page === INTRO_PAGE_COUNT - 1;
   // v3: a 470pt art panel on an 844pt screen; scaled for other heights.
@@ -213,7 +213,7 @@ function NotificationStep({
   const theme = useTheme();
   const { t } = useI18n();
   const reducedMotion = useReducedMotion();
-  const titleRef = useRef<Text>(null);
+  const titleRef = useRef<TextInstance>(null);
   const [pulse] = useState(() => new Animated.Value(0));
 
   useEffect(() => {

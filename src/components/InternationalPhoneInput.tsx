@@ -21,6 +21,7 @@ import {
     StyleSheet,
     Text,
     TextInput,
+    type TextInputInstance,
     type TextInputProps,
     View,
 } from "react-native";
@@ -36,7 +37,7 @@ interface InternationalPhoneInputProps {
     placeholder?: string;
     onChange: (value: PhoneValue) => void;
     /** The national-number input, so a form can move focus into it ("Next"). */
-    inputRef?: Ref<TextInput>;
+    inputRef?: Ref<TextInputInstance>;
     returnKeyType?: TextInputProps["returnKeyType"];
     onSubmitEditing?: TextInputProps["onSubmitEditing"];
 }

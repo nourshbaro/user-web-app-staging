@@ -24,6 +24,7 @@ import {
   ScrollView,
   TextInput,
   View,
+  type TextInputInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -52,7 +53,7 @@ function TicketHoldersScreen() {
   const isEditMode = firstParam(params.edit) === "1";
   const [showErrors, setShowErrors] = useState(false);
   const [touched, setTouched] = useState<Record<string, true>>({});
-  const inputRefs = useRef(new Map<string, TextInput>());
+  const inputRefs = useRef(new Map<string, TextInputInstance>());
   const completeness = holderCompleteness(ticketSlots, holderNames);
   const groups = groupHolderSlots(ticketSlots);
   // The visible countdown is the global read-only indicator; this keeps the
@@ -222,7 +223,7 @@ function HolderField({
   value: string;
   showError: boolean;
   isLast: boolean;
-  inputRef: (input: TextInput | null) => void;
+  inputRef: (input: TextInputInstance | null) => void;
   onChange: (value: string) => void;
   onBlur: () => void;
   onSubmit: () => void;

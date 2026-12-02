@@ -110,6 +110,7 @@ import {
   RefreshControl,
   ScrollView,
   View,
+  type ScrollViewInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Polygon } from "react-native-svg";
@@ -186,7 +187,7 @@ export default function MatchDetail() {
   // What the backend (or the transport) said about the failed match load.
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [transactionBarHeight, setTransactionBarHeight] = useState(0);
-  const pageScrollRef = useRef<ScrollView>(null);
+  const pageScrollRef = useRef<ScrollViewInstance>(null);
   const ticketSectionY = useRef(0);
   const zoneCardLayouts = useRef(new Map<number, number>());
   const zoneListY = useRef(0);

@@ -36,19 +36,17 @@ export function useOnboardingGate({ ready, isAuthenticated, pathname }: { ready:
   const navigationRef = useNavigationContainerRef();
   const [state, setState] = useState<GateState>(native ? "deciding" : "hidden");
   const [offerNotifications, setOfferNotifications] = useState(false);
-  const startedRef = useRef(false);
-  const mountedRef = useRef(true);
+  const launchRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
+  useEffect(() => () => {
+    launchRef.current?.abort();
+    launchRef.current = null;
   }, []);
 
   useEffect(() => {
-    if (!native || !ready || startedRef.current) return;
-    startedRef.current = true;
+    if (!native || !ready || launchRef.current) return;
+    const launch = new AbortController();
+    launchRef.current = launch;
 
     void decideLaunchOnboarding({
       platform: Platform.OS,
@@ -60,17 +58,17 @@ export function useOnboardingGate({ ready, isAuthenticated, pathname }: { ready:
       // Read-only: the notification's routing stays in the root layout.
       readLaunchNotificationTarget: async () => notificationMatchId(await getInitialNotificationData()),
       readPermission: getNotificationPermissionStatus,
-    }).then((decision) => {
+    }, launch.signal).then((decision) => {
+      if (launch.signal.aborted) return;
       // A signed-in (existing) user is never sent through onboarding later either.
       if (!decision.show && decision.reason === "existing-user") {
         void storage.set(ONBOARDING_STORAGE_KEY, serializeOnboardingCompleted()).catch(() => {});
       }
-      if (!mountedRef.current) return;
       if (decision.show) setOfferNotifications(decision.offerNotifications);
       setState(decision.show ? "visible" : "hidden");
     }, () => {
       // Never trap the app on an unexpected failure.
-      if (mountedRef.current) setState("hidden");
+      if (!launch.signal.aborted) setState("hidden");
     });
   }, [isAuthenticated, native, navigationRef, ready]);
 

@@ -5,7 +5,7 @@
 > it. Like all docs here, it is edited only with explicit user authorization
 > (`AGENTS.md` §4).
 
-**As of:** 2026-11-19 · iOS Firebase startup fix on the uncommitted Expo SDK 58 upgrade (pending native rebuild)
+**As of:** 2026-12-02 · Expo SDK 58.1 dependency alignment and onboarding compatibility. Native rebuild and acceptance are pending.
 
 ---
 
@@ -57,12 +57,42 @@
   Uncommitted on `39ea18d`.
 - ✅ **Free (zero-total) checkout: implemented, Codex findings fixed.**
   Uncommitted on `0837fa4`.
-- ✅ **iOS Firebase startup fix: implemented, pending native rebuild and
-  review.** Uncommitted on `a748d21`, on top of the uncommitted Expo SDK 58
-  upgrade.
-- ▶ **Next:** finish the SDK 58 upgrade (TypeScript errors below); rebuild
-  the iOS development client and verify push; commit approval; the backend
-  dependencies below.
+- ✅ **iOS Firebase startup fix:** committed in `4506085`. Native
+  verification of the updated SDK 58.1 build is pending.
+- ▶ **Next:** approve the source changes, rebuild the development clients,
+  and verify native startup, gestures, push, and payment screens.
+
+## Expo SDK 58.1 alignment and onboarding compatibility (2026-12-02)
+
+- **Dependencies:** `package.json` / `package-lock.json` move from the
+  committed `expo` ^58.0.26 / React Native 0.86.3 / React 19.2.3 set to
+  `expo` ~58.1.0 with Expo-managed dependencies matching the package's
+  `bundledNativeModules` matrix (React Native 0.88.1, React 19.3.0,
+  gesture-handler 3.3, reanimated 4.7.1, worklets 0.13, screens 4.30,
+  safe-area 5.11, svg 15.16, webview 14.0.1, Expo modules patch updates).
+  The manifest, lockfile, installed versions and bundled matrix agree.
+  Offline `expo install --check` reports up to date. Expo Doctor passed 20/20.
+- **TypeScript:** The reported 45-error baseline is clean with the new
+  dependencies and unchanged compiler settings.
+  Causes: React Native 0.88 function-component typings (refs now name
+  `*Instance` types; the stale `innerViewRef` cast removed), the WebView
+  default generic collapsing props to `never`, `Linking.getInitialURL()`
+  returning `undefined`, and the navigation container event change.
+- **Onboarding:** The launch check reads an already attached container or
+  waits for the mount `state` event. It removes queued and forwarded
+  listeners and cancels pending work on unmount. Tests exercise the installed
+  Expo Router ref. [First-run onboarding](ARCHITECTURE.md#21-first-run-onboarding).
+- **Lint:** `fields` (unused, `changePassword`) removed. The
+  `resendRecoveryCode` warning stays: its button is commented out in
+  `auth.tsx`, and the handler is covered by `passwordRecovery.test.mjs`.
+- **Checks:** Node regressions, TypeScript, Expo lint (one existing
+  warning), Expo public config, and offline iOS and Android exports passed.
+- **Release requirement:** React Native and native module upgrades require
+  fresh native binaries. Regenerating the native projects prepares a local
+  build. EAS can build fresh development clients and subsequent store binaries.
+- **NOT VERIFIED:** native compile, launch, gestures, WebView (CyberSource,
+  BLUE), push registration and onboarding on a simulator or device; no
+  payment or backend request was made.
 
 ## Sold-out zone enforcement (2026-12-01)
 

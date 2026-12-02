@@ -451,11 +451,9 @@ export const authService = {
     passwordConfirmation: string,
   ) {
     const path = "/auth/change-password";
-    const fields = ["current_password", "password", "password_confirmation"];
     if (typeof __DEV__ !== "undefined" && __DEV__) {
       // console.log("Change password request", {
       //   path,
-      //   fields,
       //   authenticated: Boolean(await getToken()),
       // });
     }

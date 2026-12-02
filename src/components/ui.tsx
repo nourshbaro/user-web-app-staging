@@ -9,7 +9,7 @@ import { radius, size, spacing, typography } from "@/lib/designTokens";
 import { fontStyleFor } from "@/lib/fontFamilies";
 import { createContext, forwardRef, PropsWithChildren, useCallback, useContext, useEffect, useId, useMemo, useState } from "react";
 import type { RefObject } from "react";
-import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, Text, TextInput, TextInputProps, useColorScheme, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, Text, TextInput, TextInputProps, useColorScheme, useWindowDimensions, View, type TextInputInstance, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
@@ -237,10 +237,10 @@ export function Button({ title, onPress, variant = "primary", tone = "strong", d
   );
 }
 
-export const Input = forwardRef<TextInput, TextInputProps & {
+export const Input = forwardRef<TextInputInstance, TextInputProps & {
   label: string;
   /** Ref to the outer label+input wrapper — e.g. for BottomSheetModal's `scrollFieldIntoView`, which needs the whole field group's position, not just the input's. */
-  containerRef?: RefObject<View | null>;
+  containerRef?: RefObject<ViewInstance | null>;
 }>(
   function Input({ label, containerRef, ...props }, ref) {
     const theme = useTheme();

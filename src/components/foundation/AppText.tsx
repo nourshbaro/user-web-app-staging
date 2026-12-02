@@ -5,7 +5,7 @@ import { fontStyleFor } from "@/lib/fontFamilies";
 import { appTextBaseStyle } from "@/components/foundation/appTextStyle";
 import type { ThemeColors } from "@/lib/themePalette";
 import type { Ref } from "react";
-import { Text, type TextProps } from "react-native";
+import { Text, type TextInstance, type TextProps } from "react-native";
 
 export type TextTone = "strong" | "muted" | "inverse" | "onHero" | "onHeroMuted" | "brand" | "danger";
 
@@ -23,7 +23,7 @@ function toneColor(colors: ThemeColors, tone: TextTone) {
 
 type Props = TextProps & {
   /** React 19 passes refs as props (e.g. to move screen-reader focus to a title). */
-  ref?: Ref<Text>;
+  ref?: Ref<TextInstance>;
   variant?: TypographyVariant;
   tone?: TextTone;
   /**

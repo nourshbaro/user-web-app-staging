@@ -2,7 +2,7 @@ import { AppText } from "@/components/foundation";
 import { useTheme } from "@/components/ui";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useEffect, useRef, useState } from "react";
-import { Animated, Platform, Pressable, TextInput, View } from "react-native";
+import { Animated, Platform, Pressable, TextInput, View, type TextInputInstance } from "react-native";
 
 export const OTP_LENGTH = 6;
 
@@ -30,7 +30,7 @@ export function OtpCodeInput({
 }) {
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const [focused, setFocused] = useState(autoFocus);
   // The active cell: the next one to fill, or the last once complete.
   const active = Math.min(value.length, OTP_LENGTH - 1);

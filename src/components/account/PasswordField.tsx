@@ -2,7 +2,7 @@ import { AppText } from "@/components/foundation";
 import { useTheme } from "@/components/ui";
 import { SymbolView } from "expo-symbols";
 import { forwardRef, useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, TextInput, View, type TextInputInstance } from "react-native";
 
 export type PasswordFieldProps = {
   label: string;
@@ -21,7 +21,7 @@ export type PasswordFieldProps = {
  * a 52pt card field with radius 14, a hairline inset border that turns into a
  * 2pt red ring on focus. Keeps the production show / hide control.
  */
-export const PasswordField = forwardRef<TextInput, PasswordFieldProps>(function PasswordField(
+export const PasswordField = forwardRef<TextInputInstance, PasswordFieldProps>(function PasswordField(
   { label, value, onChangeText, editable, placeholder, contentType, revealLabel, concealLabel, ...inputProps },
   ref,
 ) {

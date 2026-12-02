@@ -7,6 +7,7 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from "react-native";
 import { SymbolView } from "expo-symbols";
 import Animated, {
@@ -159,11 +160,11 @@ export default function AuthScreen() {
   };
 
   // Return-key focus chain: every field moves on with "Next"; the last one submits.
-  const lastNameRef = useRef<TextInput>(null);
-  const emailRef = useRef<TextInput>(null);
-  const phoneRef = useRef<TextInput>(null);
-  const passwordRef = useRef<TextInput>(null);
-  const confirmationRef = useRef<TextInput>(null);
+  const lastNameRef = useRef<TextInputInstance>(null);
+  const emailRef = useRef<TextInputInstance>(null);
+  const phoneRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+  const confirmationRef = useRef<TextInputInstance>(null);
 
   const submit = async () => {
     if (!submissionGuard.current.tryAcquire()) return;
@@ -1010,7 +1011,7 @@ type FieldProps = {
 >;
 
 /** v3 field: muted label, 52pt input, radius 12, hairline ring (2pt brand ring while focused). */
-const Field = forwardRef<TextInput, FieldProps>(function Field({ label, ...inputProps }, ref) {
+const Field = forwardRef<TextInputInstance, FieldProps>(function Field({ label, ...inputProps }, ref) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
   return (
@@ -1039,7 +1040,7 @@ const Field = forwardRef<TextInput, FieldProps>(function Field({ label, ...input
   );
 });
 
-const PasswordField = forwardRef<TextInput, {
+const PasswordField = forwardRef<TextInputInstance, {
   label: string;
   value: string;
   onChangeText: (value: string) => void;

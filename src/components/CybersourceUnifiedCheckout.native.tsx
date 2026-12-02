@@ -181,7 +181,10 @@ export function CybersourceUnifiedCheckout({ captureContext, onSuccess, onError,
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
   const completedRef = useRef(false);
-  const webViewRef = useRef<WebView>(null);
+  // `WebView<P = undefined>` types its props as `WebViewProps & P`; with the
+  // default `undefined` that intersection is `never`, so the ref names an
+  // empty object extension instead. Same runtime instance and methods.
+  const webViewRef = useRef<WebView<object>>(null);
   const lockedRef = useRef(locked);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   // The form was shown to the payer: from then on a payment may be in progress inside it.

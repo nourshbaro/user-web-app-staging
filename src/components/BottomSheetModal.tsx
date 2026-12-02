@@ -12,6 +12,8 @@ import {
   Text,
   View,
   ViewStyle,
+  type ScrollViewInstance,
+  type ViewInstance,
 } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -44,7 +46,7 @@ export type BottomSheetModalHandle = {
    * Also remembered as the "active" field: if the viewport later resizes
    * (e.g. the keyboard finishes animating in) it's rechecked automatically.
    */
-  scrollFieldIntoView: (fieldRef: RefObject<View | null>) => void;
+  scrollFieldIntoView: (fieldRef: RefObject<ViewInstance | null>) => void;
 };
 
 /**
@@ -128,13 +130,13 @@ export const BottomSheetModal = forwardRef<BottomSheetModalHandle, {
   // closure — and recreating it means its callbacks always see the latest
   // `dismissible`/`onClose` directly, with no ref indirection at all.
   const translateY = useSharedValue(0);
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
   // The inner content view a ScrollView measures its children against.
   // `ScrollView.getInnerViewNode()` returns a numeric tag, not a native host
   // ref — passing that to `measureLayout` is what produced "ref.measureLayout
   // must be called with a ref to a native component." `innerViewRef` is the
   // supported way to get an actual ref to that node.
-  const scrollContentRef = useRef<View>(null);
+  const scrollContentRef = useRef<ViewInstance>(null);
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
   const scrollOffsetRef = useRef(0);
@@ -142,7 +144,7 @@ export const BottomSheetModal = forwardRef<BottomSheetModalHandle, {
   // rechecked whenever the viewport itself resizes (e.g. the keyboard
   // finishes animating in/out), and cleared whenever the sheet closes so a
   // reopened sheet doesn't act on a stale field from a previous session.
-  const activeFieldRef = useRef<RefObject<View | null> | null>(null);
+  const activeFieldRef = useRef<RefObject<ViewInstance | null> | null>(null);
   const [canScroll, setCanScroll] = useState(false);
 
   useEffect(() => {
@@ -160,7 +162,7 @@ export const BottomSheetModal = forwardRef<BottomSheetModalHandle, {
     setCanScroll((current) => (current === next ? current : next));
   }, []);
 
-  const revealField = useCallback((fieldRef: RefObject<View | null>) => {
+  const revealField = useCallback((fieldRef: RefObject<ViewInstance | null>) => {
     const scrollView = scrollViewRef.current;
     const contentNode = scrollContentRef.current;
     const field = fieldRef.current;
@@ -235,11 +237,7 @@ export const BottomSheetModal = forwardRef<BottomSheetModalHandle, {
         scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
       }}
       scrollEventThrottle={16}
-      // RN's own .d.ts types this as `RefObject<View>` (non-nullable),
-      // predating React 19's `useRef<T>(null)` returning `RefObject<T |
-      // null>` — the object shapes are otherwise identical, and any ref is
-      // genuinely null before mount regardless of what this declares.
-      innerViewRef={scrollContentRef as RefObject<View>}
+      innerViewRef={scrollContentRef}
       onLayout={(event) => {
         viewportHeightRef.current = event.nativeEvent.layout.height;
         updateCanScroll();

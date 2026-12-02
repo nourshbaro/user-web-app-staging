@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Keyboard, KeyboardAvoidingView, Platform, View, type StyleProp, type ViewStyle } from "react-native";
+import { Keyboard, KeyboardAvoidingView, Platform, View, type StyleProp, type ViewInstance, type ViewStyle } from "react-native";
 
 type Props = { style?: StyleProp<ViewStyle>; children: ReactNode };
 
@@ -24,7 +24,7 @@ export function KeyboardAwareView({ style, children }: Props) {
 }
 
 function AndroidKeyboardAwareView({ style, children }: Props) {
-  const ref = useRef<View>(null);
+  const ref = useRef<ViewInstance>(null);
   const [inset, setInset] = useState(0);
 
   useEffect(() => {

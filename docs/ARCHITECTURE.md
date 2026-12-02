@@ -14,7 +14,7 @@ Related: `docs/API_INTEGRATION.md` (requests and contracts), `docs/SECURITY.md`
 
 | Concern      | Current value (from `package.json`, `app.json`, `tsconfig.json`) |
 | ------------ | ---------------------------------------------------------------- |
-| Framework    | Expo SDK 58, React Native 0.88, React 19.3                        |
+| Framework    | Expo SDK 58 (`expo` 58.1.0), React Native 0.88.1, React 19.3.0. Expo-managed versions match the package's `bundledNativeModules` matrix. |
 | Language     | TypeScript 6, `strict: true`, path alias `@/*` → `src/*`          |
 | Routing      | Expo Router, `src/app`, `experiments.typedRoutes: true`           |
 | Compiler     | `experiments.reactCompiler: true`                                 |
@@ -25,6 +25,12 @@ Related: `docs/API_INTEGRATION.md` (requests and contracts), `docs/SECURITY.md`
 | Animation    | `react-native-reanimated` 4, RN `Animated`, `react-native-gesture-handler` |
 | Build        | EAS (`eas.json` profiles: development-simulator, development, preview, production, apk) |
 | Native dirs  | `/ios`, `/android` are generated (gitignored); config via plugins |
+
+React Native 0.88 refs use the core component instance types
+(`TextInputInstance`, `ScrollViewInstance`, `ViewInstance`, `TextInstance`).
+The CyberSource ref uses `WebView<object>` because WebView 14's default
+generic intersects its props with `undefined`. Gesture Handler 3 retains
+the app's `Gesture` builder API and deprecates it in favor of hooks.
 
 Platform-specific modules use suffixes (`.native.ts(x)`, `.web.ts(x)`), declared
 in `tsconfig.json` `moduleSuffixes` and in the ESLint resolver.
@@ -123,10 +129,16 @@ direct entry resolves beneath it.
 - **Offered only when:** native platform, flag absent, not signed in, and the
   **resolved** initial destination is Home. The decision
   (`decideLaunchOnboarding`) never uses the early pathname, which reads `/`
-  on an Android cold start before the initial link resolves. It waits for
-  the navigation container's `ready` event (`useNavigationContainerRef`,
-  read-only) and reads the focused route from it. It also resolves the
-  launch notification (`notificationMatchId`, the same rule the tap router
+  on an Android cold start before the initial link resolves. It waits until
+  the navigation container has mounted its resolved initial state
+  (`useNavigationContainerRef`, read-only) and reads the focused route from
+  it. Expo Router 58.0.33 exposes attachment via `isReady()` and emits
+  `state` after attaching the container ref. The launch check subscribes
+  first and checks attachment immediately, so a completed mount settles
+  even if its event already fired. Settlement and unmount both remove the
+  listener, including any registration forwarded from the unattached ref.
+  It also resolves the launch notification
+  (`notificationMatchId`, the same rule the tap router
   uses); a notification that opens a match is a direct entry. Any direct
   entry (deep link, auth return, payment result, notification tap) skips it
   for that launch, with no overlay at any point. The native splash stays up
@@ -135,10 +147,10 @@ direct entry resolves beneath it.
   aside without being marked completed.
 - **No navigation or data:** it overlays Home (the app beneath is hidden from
   assistive tech) and never routes, fetches or touches the cart.
-- **Notifications:** the pre-prompt is offered only while the OS can still ask
-  (`undetermined`, push runtime present). "Turn on notifications" calls
-  `optInToPushNotifications` (native prompt, then the same registration);
-  "Not now" continues without prompting.
+- **Notifications:** the pre-prompt is offered when the push runtime is
+  available and the permission state can be read. "Turn on notifications"
+  calls `optInToPushNotifications`. The OS prompt depends on the permission
+  state. "Not now" continues without prompting.
 
 ---
 

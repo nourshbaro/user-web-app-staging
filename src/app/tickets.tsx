@@ -65,6 +65,7 @@ import {
   ScrollView,
   useWindowDimensions,
   View,
+  type ScrollViewInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -594,7 +595,7 @@ function TicketViewer({
   const i18n = useI18n();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const pagerRef = useRef<ScrollView>(null);
+  const pagerRef = useRef<ScrollViewInstance>(null);
   const [index, setIndex] = useState(0);
   const pageWidth = Math.min(width, layout.readableWidth + layout.gutter * 2);
   const total = tickets.length;
