@@ -67,6 +67,54 @@ export function sortMatchesByKickoff<T extends Pick<ApiMatch, "match_date" | "ki
     .map((entry) => entry.match);
 }
 
+/** Local calendar day (ms at local midnight) of a fixture: its backend `match_date`, else the day of a valid ISO kickoff. */
+function matchDayValue(match: Pick<ApiMatch, "match_date" | "kickoff_at">, kickoff: number | null): number | null {
+  const date = parseStrictCalendarDate(match.match_date);
+  if (date) return new Date(date.year, date.month - 1, date.day).getTime();
+  if (kickoff === null) return null;
+  const day = new Date(kickoff);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+}
+
+/**
+ * Newest first (Results): by the backend match date, then kickoff time, both
+ * descending. Within one date a fixture without a valid kickoff follows the
+ * timed ones; fixtures without a valid date come last. Ties and unknowns keep
+ * the backend order. Returns a new array; the input is never mutated.
+ *
+ * `/matches/scheduled?status=completed` has no sort or pagination parameter
+ * (docs/API_INTEGRATION.md, Matches), so the complete list the backend
+ * returned is ordered here, once, before grouping.
+ */
+export function sortMatchesNewestFirst<T extends Pick<ApiMatch, "match_date" | "kickoff_at">>(matches: readonly T[]): T[] {
+  return matches
+    .map((match, index) => {
+      const time = matchKickoffTime(match);
+      return { match, index, time, day: matchDayValue(match, time) };
+    })
+    .sort((a, b) => {
+      if (a.day === null || b.day === null) {
+        if (a.day === null && b.day === null) return a.index - b.index;
+        return a.day === null ? 1 : -1;
+      }
+      if (a.day !== b.day) return b.day - a.day;
+      if (a.time === null || b.time === null) {
+        if (a.time === null && b.time === null) return a.index - b.index;
+        return a.time === null ? 1 : -1;
+      }
+      return b.time - a.time || a.index - b.index;
+    })
+    .map((entry) => entry.match);
+}
+
+/**
+ * Presentation order of a Matches tab: Results newest first; Upcoming and
+ * Live keep the ascending kickoff order (soonest / earliest kickoff first).
+ */
+export function sortMatchesForTab<T extends Pick<ApiMatch, "match_date" | "kickoff_at">>(matches: readonly T[], tab: MatchTab): T[] {
+  return tab === "results" ? sortMatchesNewestFirst(matches) : sortMatchesByKickoff(matches);
+}
+
 /**
  * Home presentation rule, evaluated against `now` (the presentation clock):
  * - `featured`: the earliest match with a valid kickoff that has not passed;

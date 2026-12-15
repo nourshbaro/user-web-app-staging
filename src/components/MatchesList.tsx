@@ -17,7 +17,7 @@ import {
   matchQueryFor,
   matchTabFromParam,
   needsSeparateLiveProbe,
-  sortMatchesByKickoff,
+  sortMatchesForTab,
   type MatchTab,
 } from "@/lib/matchDiscovery";
 import type { ApiMatch, FilterOption, MatchFilters } from "@/types";
@@ -67,7 +67,8 @@ export function MatchesList() {
   // disabled (no second identical request) and the dot reads the visible rows.
   const liveProbeNeeded = needsSeparateLiveProbe(tab, query);
   const liveProbe = useScheduledMatches(LIVE_PROBE, { enabled: liveProbeNeeded });
-  const matches = useMemo(() => sortMatchesByKickoff(data.matches), [data.matches]);
+  // Results newest first; Upcoming and Live soonest first (one complete backend list, no pagination).
+  const matches = useMemo(() => sortMatchesForTab(data.matches, tab), [data.matches, tab]);
   const liveAvailable = liveProbeNeeded ? liveProbe.matches.length > 0 : matches.length > 0;
   // Bounded Live freshness: the visible Live query re-reads on focus/foreground
   // and every 30s while the Live tab is on screen; the dot probe on focus/foreground.
