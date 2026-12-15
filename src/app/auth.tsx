@@ -1,5 +1,5 @@
-import { router, useLocalSearchParams } from "expo-router";
-import { forwardRef, useEffect, useReducer, useRef, useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { forwardRef, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
   Image,
   Pressable,
@@ -19,6 +19,8 @@ import { FlowHeader } from "@/components/FlowHeader";
 import { AppText, KeyboardAwareView, SegmentedControl } from "@/components/foundation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { InternationalPhoneInput } from "@/components/InternationalPhoneInput";
+import RegistrationDocuments from "@/components/account/RegistrationDocuments";
+import { createRegistrationDocuments, documentRequirement, documentSlot } from "@/lib/registrationDocuments";
 import { OtpCodeInput } from "@/components/account/OtpCodeInput";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
@@ -113,6 +115,8 @@ export default function AuthScreen() {
     setShowRecoveryPasswordConfirmation,
   ] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [registrationDocuments] = useState(createRegistrationDocuments);
+  useFocusEffect(useCallback(() => registrationDocuments.clear, [registrationDocuments]));
   const submissionGuard = useRef(createAuthSubmissionGuard());
   const mountedRef = useRef(true);
   const reduceMotion = useReducedMotion();
@@ -139,9 +143,10 @@ export default function AuthScreen() {
     payload: unknown,
     fallback: string,
     fallbackEmail: string | null,
+    useBackendMessage = true,
   ) => {
     const userId = getUserId(payload);
-    const nextMessage = getMessage(payload, fallback);
+    const nextMessage = useBackendMessage ? getMessage(payload, fallback) : fallback;
     setPendingOtpTarget({ userId, email: fallbackEmail || null });
     setMode("otp");
     notify("info", t("auth.toast.codeRequired"), nextMessage);
@@ -256,18 +261,34 @@ export default function AuthScreen() {
           notify("error", t("auth.toast.checkDetails"), t("auth.error.phone"));
           return;
         }
-        const payload = await authService.register(
-          nameResult.name,
-          registrationEmail || null,
-          password,
-          passwordConfirmation,
-          toBackendPhoneDigits(registrationPhone.canonicalPhone),
-        );
+        const draft = registrationDocuments.snapshot();
+        const requiredSide = documentRequirement(draft);
+        if (requiredSide) {
+          const detail = requiredSide === "pending" || !draft.type ? t("registrationDoc.preparing")
+            : t("registrationDoc.missing", { side: t(documentSlot(draft.type, requiredSide)) });
+          notify("warning", t("auth.toast.checkDetails"), detail);
+          return;
+        }
+        const lease = registrationDocuments.borrow();
+        let payload: unknown;
+        try {
+          payload = await authService.register(
+            nameResult.name,
+            registrationEmail || null,
+            password,
+            passwordConfirmation,
+            toBackendPhoneDigits(registrationPhone.canonicalPhone),
+            lease?.document,
+          );
+          registrationDocuments.clear();
+        } finally {
+          lease?.release();
+        }
         if (!mountedRef.current) return;
         const outcome = credentialOutcome(payload);
         if (outcome === "verify") {
           // The backend withheld the session: its verification code is required.
-          showOtp(payload, t("auth.otp.registerRequired"), registrationEmail || null);
+          showOtp(payload, t("auth.otp.registerRequired"), registrationEmail || null, !lease);
           return;
         }
         if (outcome === "signIn") {
@@ -480,6 +501,7 @@ export default function AuthScreen() {
   };
 
   const switchMode = (nextMode: "login" | "register") => {
+    if (mode === "register" && nextMode !== mode) registrationDocuments.clear();
     setMode(nextMode);
     setMessage(null);
     setOtp("");
@@ -801,6 +823,7 @@ export default function AuthScreen() {
                       returnKeyType="done"
                       onSubmitEditing={submitFromKeyboard}
                     />
+                    <RegistrationDocuments controller={registrationDocuments} disabled={loading} />
                   </>
                 ) : mode === "complete-phone" ? (
                   <InternationalPhoneInput

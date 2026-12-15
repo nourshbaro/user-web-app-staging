@@ -65,6 +65,12 @@ Every JSON request goes through `apiRequest<T>(path, init)`:
     `body.message ?? body.error ?? "Request failed with <status>"`.
 - **Transport failure** → `ApiTransportError` with category `timeout` or
   `network` and a fixed user-safe message.
+- **Registration transport** (`init.transport`, document registration only):
+  sends through `expo/fetch`. Only Expo's known pre-start serializer errors
+  become `ApiRequestPreparationError`; once a failed response arrives, its
+  `ApiError` is thrown even if the 503 or 401/403 side effect throws; a
+  timeout while reading a 2xx body is `timeout`, not a `null` body. Requests
+  without a transport keep the behavior above unchanged.
 - `unwrapData(payload)` returns `payload.data` when present.
 
 Exception: `profileService.orderPdf` performs its own `fetch` (binary body) but
@@ -107,7 +113,7 @@ response shape at runtime and throws on mismatch.
 | ------------- | ------------- | ----- |
 | `POST /auth/login` | `email` **or** `phone`, then `password, remember` | Exactly one identifier (`LoginIdentifier`); see §5.1. May return `reason: "phone_required"` (2xx or error body) |
 | `POST /auth/complete-phone` | `email, password, phone` | Saves session. Reached only after an **email** sign-in answered `phone_required` |
-| `POST /auth/register` | `name, phone, password, password_confirmation`, and `email` only when given | Saves session. Email optional (§5.1) |
+| `POST /auth/register` | `name, phone, password, password_confirmation`, and `email` only when given | Saves session. Email optional (§5.1). Native registration with optional identity documents uses multipart with `expo-file-system` `File` parts and a registration-specific `expo/fetch` override. Registration without documents keeps JSON. See [registration documents](REGISTRATION_DOCUMENTS.md). |
 | `POST /auth/verify-otp` | `user_id` and/or `email`, `code` | Saves session. Used after Login / Register **only** when the backend returns an account id without a session token (`credentialOutcome`) |
 | `POST /auth/resend-otp` | `user_id` and/or `email` | Staging requires `email` (2026-10-06); the screen offers resend only when the pending target has one |
 | `POST /auth/check-email-verification` → `/auth/check-email` → `/auth/email-verification-status` | `email` | Tries in order, skipping 404/405; returns `null` if none exist |
@@ -680,7 +686,7 @@ navigator is replaced by the v3 maintenance screen (`docs/ARCHITECTURE.md` §13)
 - **Rule: every API-backed failure shows the backend's own message** —
   authentication, cart, checkout and payment, Match Details, data screens
   (Competitions, Notifications, My Tickets, Legal) and logout. Catalog copy is
-  only the fallback when there is no reason (a non-JSON or empty error body).
+  the fallback when no usable public reason is available. Native multipart registration applies additional filters for submitted credentials and document details, checks Laravel field errors and nested error envelopes, prefers specific field errors over generic validation summaries, keeps the actual HTTP status of 2xx business failures, and distinguishes local upload preparation (only on concrete pre-send evidence) from network and timeout failures.
   Failure *classification* (`ticketErrorKind`, `paymentFailureKind`) still
   decides behaviour — locks, reconcile gates, retry — but not the wording.
 - Payment provider reasons are shown too: the CyberSource Unified Checkout

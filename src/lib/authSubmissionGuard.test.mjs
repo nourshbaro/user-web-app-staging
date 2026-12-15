@@ -14,7 +14,7 @@ async function loadAuthService(apiModuleSource) {
   const configUrl = moduleUrl("export const config = { timeoutMs: 15000, apiBaseUrl: '' };");
   const storageUrl = moduleUrl("export const storage = { get: async () => null, set: async () => {}, remove: async () => {} };");
   const profilePortalUrl = moduleUrl("export const normalizePaginatedProfileResult = (payload) => payload;");
-  const userFacingErrorUrl = moduleUrl("export const backendResponseMessage = () => null;");
+  const userFacingErrorUrl = moduleUrl("export const backendResponseMessage = () => null; export const registrationBackendMessage = () => null;");
   const apiUrl = moduleUrl(apiModuleSource);
   const source = await readFile(new URL("../services/auth.ts", import.meta.url), "utf8");
   const executable = ts.transpileModule(source, {
@@ -27,7 +27,9 @@ async function loadAuthService(apiModuleSource) {
     .replace('from "@/lib/authCredentialOutcome"', `from ${JSON.stringify(new URL("./authCredentialOutcome.ts", import.meta.url).href)}`)
     .replace('from "@/lib/storage"', `from ${JSON.stringify(storageUrl)}`)
     .replace('from "@/lib/userFacingError"', `from ${JSON.stringify(userFacingErrorUrl)}`)
-    .replace('from "@/services/api"', `from ${JSON.stringify(apiUrl)}`);
+    .replace('from "@/services/api"', `from ${JSON.stringify(apiUrl)}`)
+    .replace('from "@/lib/registrationUpload"', `from ${JSON.stringify(new URL("./registrationUpload.ts", import.meta.url).href)}`)
+    .replace('from "@/lib/registrationUploadFiles"', `from "data:text/javascript,export const registrationUploadFiles = {}; export const registrationUploadTransport = undefined;"`);
   const [authModule, apiModule] = await Promise.all([
     import(moduleUrl(executable)),
     import(apiUrl),
@@ -118,6 +120,7 @@ test("verification fallback executes distinct endpoints in order and stops after
       return { verified: true };
     }
     export const ApiTransportError = Error;
+    export const ApiRequestPreparationError = Error;
     export const activateMaintenance = () => {};
     export const beginAuthenticationLogout = async () => ({ token: null });
     export const captureAuthenticationSnapshot = async () => ({ generation: 0, token: null });
@@ -147,6 +150,7 @@ test("normal login saves its session and returns an authenticated result", async
       return { token: "session-token", user: { id: 7, email: "fan@example.com" } };
     }
     export const ApiTransportError = Error;
+    export const ApiRequestPreparationError = Error;
     export const activateMaintenance = () => {};
     export const beginAuthenticationLogout = async () => ({ token: null });
     export const captureAuthenticationSnapshot = async () => ({ generation: 0, token: null });
@@ -176,6 +180,7 @@ test("phone-required login response becomes a continuation without saving a sess
       return { message: "Please add your phone number to continue.", reason: "phone_required" };
     }
     export const ApiTransportError = Error;
+    export const ApiRequestPreparationError = Error;
     export const activateMaintenance = () => {};
     export const beginAuthenticationLogout = async () => ({ token: null });
     export const captureAuthenticationSnapshot = async () => ({ generation: 0, token: null });
@@ -210,6 +215,7 @@ test("phone-required API error also becomes the same continuation", async () => 
       });
     }
     export const ApiTransportError = Error;
+    export const ApiRequestPreparationError = Error;
     export const activateMaintenance = () => {};
     export const beginAuthenticationLogout = async () => ({ token: null });
     export const captureAuthenticationSnapshot = async () => ({ generation: 0, token: null });
@@ -237,6 +243,7 @@ test("invalid credentials remain an error and never call complete-phone", async 
       throw new ApiError("Invalid credentials", 422, { message: "Invalid credentials" });
     }
     export const ApiTransportError = Error;
+    export const ApiRequestPreparationError = Error;
     export const activateMaintenance = () => {};
     export const beginAuthenticationLogout = async () => ({ token: null });
     export const captureAuthenticationSnapshot = async () => ({ generation: 0, token: null });
@@ -266,6 +273,7 @@ test("complete-phone posts exact credentials and international digits then saves
       return { token: "completed-token", user: { id: 7, email: "fan@example.com" } };
     }
     export const ApiTransportError = Error;
+    export const ApiRequestPreparationError = Error;
     export const activateMaintenance = () => {};
     export const beginAuthenticationLogout = async () => ({ token: null });
     export const captureAuthenticationSnapshot = async () => ({ generation: 0, token: null });

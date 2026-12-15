@@ -212,6 +212,8 @@ async function createHarness({
     .replace('from "@/lib/userFacingError"', `from ${JSON.stringify(userFacingErrorUrl)}`)
     .replace('from "@/services/api"', `from ${JSON.stringify(apiUrl)}`)
     .replace('from "@/lib/storage"', `from ${JSON.stringify(storageUrl)}`)
+    .replace('from "@/lib/registrationUpload"', `from ${JSON.stringify(new URL("../lib/registrationUpload.ts", import.meta.url).href)}`)
+    .replace('from "@/lib/registrationUploadFiles"', `from "data:text/javascript,export const registrationUploadFiles = {}; export const registrationUploadTransport = undefined;"`)
     .replaceAll(
       "setTimeout(",
       `globalThis[${JSON.stringify(key)}].setTimer(`,

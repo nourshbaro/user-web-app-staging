@@ -23,6 +23,22 @@ type ApiRequestInit = RequestInit & {
    * (`StaleAuthenticationError`). See `requestAuthentication`.
    */
   authenticationSnapshot?: AuthenticationSnapshot;
+  /**
+   * Narrow per-request transport (document registration only): sends with
+   * this `fetch` instead of the global one. A failure thrown before any
+   * response for which `failedBeforeSending` is true (a known multipart
+   * serialization error) becomes an `ApiRequestPreparationError`, never a
+   * connectivity error. Once a failed response has arrived, its `ApiError`
+   * and status are reported even if the maintenance or 401/403 side effect
+   * throws. Everything else (headers, auth, timeout, 401/403, 503, error
+   * types) is unchanged.
+   */
+  transport?: ApiTransport;
+};
+
+export type ApiTransport = {
+  fetch: (url: string, init: RequestInit) => Promise<Response>;
+  failedBeforeSending: (error: unknown) => boolean;
 };
 
 /** The pinned authentication was replaced (sign-out or sign-in) before the request was sent; nothing was sent. */
@@ -97,6 +113,22 @@ export class ApiTransportError extends Error {
   constructor(message: string, category: "network" | "timeout", originalError: unknown) {
     super(message);
     this.category = category;
+    this.originalError = originalError;
+  }
+}
+
+/**
+ * The request failed on this device before it was sent (body preparation or
+ * serialization, unreadable local file). Nothing reached the backend.
+ */
+export class ApiRequestPreparationError extends Error {
+  reason: string;
+  originalError: unknown;
+
+  constructor(message: string, reason: string, originalError: unknown) {
+    super(message);
+    this.name = "ApiRequestPreparationError";
+    this.reason = reason;
     this.originalError = originalError;
   }
 }
@@ -349,7 +381,7 @@ export function recheckMaintenance() {
 export async function apiRequest<T>(path: string, init: ApiRequestInit = {}): Promise<T> {
   const live = await captureAuthenticationSnapshot();
   const hasAuthorizationOverride = "overrideAuthorizationToken" in init;
-  const { skipUnauthenticatedNotify, overrideAuthorizationToken, authenticationSnapshot, ...requestInit } = init;
+  const { skipUnauthenticatedNotify, overrideAuthorizationToken, authenticationSnapshot, transport, ...requestInit } = init;
   // A 401/403 may only end the authentication whose token is actually sent.
   const { token, invalidates, stale } = requestAuthentication({
     live,
@@ -371,8 +403,14 @@ export async function apiRequest<T>(path: string, init: ApiRequestInit = {}): Pr
     typeof FormData !== "undefined" &&
     requestInit.body instanceof FormData;
 
+  // Set once response headers arrive: from then on the request was sent.
+  let received = false;
+  // The HTTP failure being reported while its side effects (maintenance,
+  // 401/403 invalidation) run.
+  let httpFailure: ApiError | null = null;
+
   try {
-    const response = await fetch(url, {
+    const sendInit: RequestInit = {
       ...requestInit,
       signal: controller.signal,
       headers: backendHeaders({
@@ -391,22 +429,42 @@ export async function apiRequest<T>(path: string, init: ApiRequestInit = {}): Pr
           : {}),
 
       }, requestInit.headers),
-    });
+    };
+    const response = transport ? await transport.fetch(url, sendInit) : await fetch(url, sendInit);
+    received = true;
 
-    const body = await response.json().catch(() => null);
+    // A body that is not JSON reads as null. On the registration transport, a
+    // successful response whose body read was cut off by the timeout is not
+    // "no body": it is a timeout (outcome unknown), never a resolved null; a
+    // failed status keeps its status either way. Other callers are unchanged.
+    const body = transport
+      ? await response.json().catch((error: unknown) => {
+        if (response.ok && (didTimeout || controller.signal.aborted)) throw error;
+        return null;
+      })
+      : await response.json().catch(() => null);
 
     if (!response.ok) {
+      const message = body?.message ?? body?.error ?? `Request failed with ${response.status}`;
+      httpFailure = new ApiError(message, response.status, body);
       if (response.status === 503) activateMaintenance();
       if (!skipUnauthenticatedNotify && invalidates && (response.status === 401 || response.status === 403)) {
         await invalidateAuthentication(invalidates);
       }
-      const message = body?.message ?? body?.error ?? `Request failed with ${response.status}`;
-      throw new ApiError(message, response.status, body);
+      throw httpFailure;
     }
 
     return body as T;
   } catch (error) {
     if (error instanceof ApiError) throw error;
+    if (transport) {
+      // The response arrived: report its status, with the side effect's
+      // failure kept as the cause; never "nothing was sent".
+      if (httpFailure) throw Object.assign(httpFailure, { cause: error });
+      if (!received && transport.failedBeforeSending(error)) {
+        throw new ApiRequestPreparationError(translate("transport.preparation"), "serialization", error);
+      }
+    }
     if (didTimeout) throw new ApiTransportError(translate("transport.timeout"), "timeout", error);
     throw new ApiTransportError(translate("transport.network"), "network", error);
   } finally {

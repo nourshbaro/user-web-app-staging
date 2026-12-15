@@ -1,13 +1,15 @@
 import { getAppLocale } from "../i18n/locales.ts";
 import { translate } from "../i18n/runtime.ts";
 import { config } from "@/lib/config";
-import { credentialMessage, statesFailure, uploadedAvatar } from "@/lib/authCredentialOutcome";
+import { credentialMessage, credentialOutcome, statesFailure, uploadedAvatar } from "@/lib/authCredentialOutcome";
 import { normalizePaginatedProfileResult } from "@/lib/profilePortal";
 import { storage } from "@/lib/storage";
-import { backendResponseMessage } from "@/lib/userFacingError";
+import { backendResponseMessage, registrationBackendMessage, type SubmittedValues } from "@/lib/userFacingError";
 import {
   ApiError,
+  ApiRequestPreparationError,
   ApiTransportError,
+  type ApiTransport,
   activateMaintenance,
   apiRequest,
   beginAuthenticationLogout,
@@ -28,6 +30,13 @@ import type {
   RegisterRequest,
   User,
 } from "@/types";
+import type { RegistrationDocument } from "@/lib/registrationDocuments";
+import {
+  prepareRegistrationUpload,
+  RegistrationUploadError,
+  type PreparedRegistrationUpload,
+} from "@/lib/registrationUpload";
+import { registrationUploadFiles, registrationUploadTransport } from "@/lib/registrationUploadFiles";
 import { File } from "expo-file-system";
 import { Platform } from "react-native";
 
@@ -200,6 +209,142 @@ function readToken(payload: any): string | null {
 
 function readUser(payload: any): User | null {
   return payload?.user ?? payload?.data?.user ?? payload?.customer ?? null;
+}
+
+// Copy only the account shape into the session store after a multipart response.
+function registrationSessionUser(user: User | null): User | null {
+  if (!user) return null;
+  const { id, name, email, phone, avatar, email_verified_at, created_at, updated_at, deleted_at } = user;
+  return { id, name, email, phone, avatar, email_verified_at, created_at, updated_at, deleted_at };
+}
+
+/**
+ * A failed document registration as an `ApiError` with its original status.
+ * The body is reduced to the first safe backend message
+ * (`registrationBackendMessage`); the raw response is never kept. Localized
+ * copy is used only when the backend gave no usable message; a 5xx without
+ * one keeps the existing "Server error (status)" presentation.
+ */
+function registrationFailure(status: number, body: unknown, submitted: SubmittedValues) {
+  const message = registrationBackendMessage(body, submitted)
+    ?? (status === 413 ? translate("registrationDoc.tooLarge")
+      : status === 429 ? translate("registrationDoc.rateLimited")
+      : status >= 500 ? null
+      : translate("registrationDoc.requestFailed"));
+  return new ApiError(message ?? `Request failed with ${status}`, status, message ? { message } : null);
+}
+
+/**
+ * Structured facts only. Deliberately no message field: backend prose (even
+ * filtered), names, filenames, phone numbers, emails, credentials, tokens,
+ * document contents and local paths are never logged.
+ */
+type RegistrationDiagnostics = {
+  classification: string;
+  status: number | null;
+  attachmentBytes: number[];
+};
+
+/** Development builds only; never URIs, field values, credentials or bodies. */
+function logRegistrationDiagnostics(document: RegistrationDocument, started: number, facts: RegistrationDiagnostics) {
+  if (typeof __DEV__ === "undefined" || !__DEV__) return;
+  // console.info("[registration] POST /auth/register", {
+  //   durationMs: Date.now() - started,
+  //   classification: facts.classification,
+  //   status: facts.status,
+  //   documentType: document.type,
+  //   attachmentCount: document.type === "civil_id" ? 2 : 1,
+  //   attachmentBytes: facts.attachmentBytes,
+  //   filesExist: facts.classification !== "file-missing",
+  //   filesReadable: !/^file-(?:missing|unreadable|empty)$/.test(facts.classification),
+  // });
+}
+
+/**
+ * Registration with an identity document: multipart through `expo/fetch`
+ * (`registrationUploadTransport`) with expo-file-system `File` parts
+ * prepared by `prepareRegistrationUpload`. The caller's document lease stays
+ * held until this settles; the request-owned upload copies are removed in
+ * every outcome, and the confirmed photos are never touched here.
+ */
+async function registerWithDocument(
+  body: RegisterRequest,
+  document: RegistrationDocument,
+  saveSession: (payload: unknown) => Promise<unknown>,
+) {
+  const submitted: SubmittedValues = {
+    secrets: [body.password, body.password_confirmation, config.apiPassword],
+    personal: [body.name, body.email, body.phone],
+  };
+  const started = Date.now();
+  const facts: RegistrationDiagnostics = { classification: "success", status: null, attachmentBytes: [] };
+  // The actual HTTP status of the response, recorded by this request's own
+  // transport: `apiRequest` returns only the body of a 2xx, and an explicit
+  // business failure must keep its real status (200, 201, …).
+  let responseStatus: number | null = null;
+  const transport: ApiTransport | undefined = registrationUploadTransport && {
+    failedBeforeSending: registrationUploadTransport.failedBeforeSending,
+    fetch: async (url, init) => {
+      const response = await registrationUploadTransport.fetch(url, init);
+      responseStatus = response.status;
+      return response;
+    },
+  };
+  let upload: PreparedRegistrationUpload<unknown> | null = null;
+  try {
+    try {
+      upload = await prepareRegistrationUpload<unknown>(document, registrationUploadFiles);
+    } catch (error) {
+      const reason = error instanceof RegistrationUploadError ? error.reason : "unreadable";
+      facts.classification = `file-${reason}`;
+      throw new ApiRequestPreparationError(translate(
+        reason === "missing" ? "registrationDoc.fileMissing"
+          : reason === "tooLarge" ? "registrationDoc.tooLarge"
+          : "registrationDoc.uploadFailed",
+      ), `file-${reason}`, error);
+    }
+    facts.attachmentBytes = upload.parts.map((part) => part.size);
+
+    const form = new FormData();
+    for (const [key, value] of Object.entries(body)) form.append(key, value);
+    form.append("id_document_type", document.type);
+    // Real expo-file-system `File`s; `expo/fetch` reads them via `bytes()`
+    // and generates the boundary. Passports never send a back part.
+    for (const { field, part } of upload.parts) form.append(field, part as Blob);
+
+    let payload: unknown;
+    try {
+      payload = await apiRequest("/auth/register", {
+        method: "POST",
+        body: form,
+        skipUnauthenticatedNotify: true,
+        transport,
+      });
+    } catch (error) {
+      if (error instanceof ApiError) {
+        facts.classification = error.status >= 500 ? "http-server" : "http-rejected";
+        facts.status = error.status;
+        throw registrationFailure(error.status, error.body, submitted);
+      }
+      if (error instanceof ApiRequestPreparationError) {
+        facts.classification = error.reason;
+        throw new ApiRequestPreparationError(translate("registrationDoc.uploadFailed"), error.reason, error.originalError);
+      }
+      facts.classification = error instanceof ApiTransportError ? error.category : "other";
+      throw error;
+    }
+
+    if (statesFailure(payload) || (credentialOutcome(payload) === "signIn" && !(isRecord(payload) && payload.success === true))) {
+      facts.classification = "rejected-2xx";
+      facts.status = responseStatus ?? 200;
+      throw registrationFailure(facts.status, payload, submitted);
+    }
+    await saveSession({ token: readToken(payload), user: registrationSessionUser(readUser(payload)) });
+    return payload;
+  } finally {
+    upload?.dispose();
+    logRegistrationDiagnostics(document, started, facts);
+  }
 }
 
 function phoneRequiredResult(payload: unknown): LoginResult | null {
@@ -377,6 +522,7 @@ export const authService = {
     password: string,
     passwordConfirmation: string,
     phone: string,
+    document?: RegistrationDocument,
   ) {
     // Email is optional (the backend requires only name, phone and
     // password); none given → the field is omitted, never sent blank.
@@ -387,13 +533,16 @@ export const authService = {
       password_confirmation: passwordConfirmation,
       phone,
     };
-    const payload = await apiRequest("/auth/register", {
-      method: "POST",
-      body: JSON.stringify(body),
-      skipUnauthenticatedNotify: true,
-    });
-    await this.saveSession(payload);
-    return payload;
+    if (!document) {
+      const payload = await apiRequest("/auth/register", {
+        method: "POST",
+        body: JSON.stringify(body),
+        skipUnauthenticatedNotify: true,
+      });
+      await this.saveSession(payload);
+      return payload;
+    }
+    return registerWithDocument(body, document, (session) => this.saveSession(session));
   },
 
   async me() {

@@ -23,6 +23,7 @@
         "backgroundColor": "#E9E9EE"
       },
       "predictiveBackGestureEnabled": false,
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"],
       "package": "com.lfaticketing.app",
       "googleServicesFile": "./google-services.json"
     },
@@ -64,8 +65,18 @@
       "./plugins/withFirebaseModularHeaders.js",
       "./plugins/withFirebaseAppDelegateConfigure.js",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow LFA Tickets to use the camera to take a photo.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
         "expo-image-picker",
         {
+          "microphonePermission": false,
           "photosPermission": "Allow LFA Tickets to access your photos so you can choose a profile picture."
         }
       ]
