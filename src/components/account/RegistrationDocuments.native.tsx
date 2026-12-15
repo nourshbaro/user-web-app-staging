@@ -3,6 +3,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { Keyboard, Modal, Pressable, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { SymbolView } from "expo-symbols";
 import { AppText } from "@/components/foundation";
 import { Button, useTheme } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -84,21 +85,39 @@ export default function RegistrationDocuments({ controller, disabled }: Props) {
     : null;
 
   return (
-    <View style={[styles.section, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-      <AppText accessibilityRole="header" variant="bodyStrong">{t("registrationDoc.title")}</AppText>
+    <View style={styles.wrap}>
+      <AppText accessibilityRole="header" variant="meta" tone="muted" style={styles.label}>{t("registrationDoc.title")}</AppText>
       {!draft.expanded ? (
+        // v3 Register: a dashed "Add Civil ID or passport" card opens the existing capture / picker controls.
         <Pressable
-          style={styles.expand}
+          style={({ pressed }) => [
+            styles.addCard,
+            { borderColor: colors.border, backgroundColor: colors.surface, opacity: disabled ? 0.55 : 1 },
+            pressed && !disabled && styles.pressed,
+          ]}
           accessibilityRole="button"
+          accessibilityHint={t("registrationDoc.addHint")}
           aria-expanded={false}
           disabled={disabled}
           aria-disabled={disabled}
           onPress={controller.open}
         >
-          <AppText tone="brand">{t("registrationDoc.add")}</AppText>
+          <View style={[styles.addIcon, { backgroundColor: colors.tones.neutral.bg }]} accessible={false} importantForAccessibility="no-hide-descendants">
+            <SymbolView
+              accessible={false}
+              name={{ ios: "camera", android: "photo_camera", web: "photo_camera" }}
+              size={22}
+              tintColor={colors.actionPrimary}
+              fallback={<View />}
+            />
+          </View>
+          <View style={styles.addText}>
+            <AppText variant="bodyStrong">{t("registrationDoc.add")}</AppText>
+            <AppText variant="meta" tone="muted">{t("registrationDoc.addHint")}</AppText>
+          </View>
         </Pressable>
       ) : (
-        <>
+        <View style={[styles.section, { borderColor: colors.border, backgroundColor: colors.surface }]}>
           <AppText tone="muted">{t("registrationDoc.help")}</AppText>
           <View style={styles.types} accessibilityRole="radiogroup">
             {(["civil_id", "passport"] as const).map((type) => (
@@ -164,7 +183,7 @@ export default function RegistrationDocuments({ controller, disabled }: Props) {
           )}
           <Button variant="ghost" title={t("registrationDoc.skip")} disabled={disabled}
             onPress={() => { setIssue(null); controller.clear(); }} />
-        </>
+        </View>
       )}
       {camera && draft.type && draft.pending[camera.side] === camera.id && (
         <RegistrationDocumentCamera
@@ -199,8 +218,14 @@ const IssueMessage = {
 } as const;
 
 const styles = StyleSheet.create({
+  wrap: { gap: 6 },
+  label: { paddingStart: 4, fontWeight: "500" },
   section: { borderWidth: 1, borderRadius: 16, padding: 12, gap: 8 },
-  expand: { minHeight: 44, justifyContent: "center" },
+  // v3 dashed add card: 40pt icon tile, title + hint, 14pt radius.
+  addCard: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 68, paddingVertical: 14, paddingHorizontal: 16, borderWidth: 1.5, borderStyle: "dashed", borderRadius: 14 },
+  addIcon: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  addText: { flex: 1, minWidth: 0, gap: 2 },
+  pressed: { transform: [{ scale: 0.98 }] },
   types: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   choice: { borderWidth: 1, borderRadius: 12, minHeight: 44, justifyContent: "center", paddingHorizontal: 12 },
   slot: { borderWidth: 1, borderRadius: 12, padding: 10, gap: 8 },

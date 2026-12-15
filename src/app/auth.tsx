@@ -170,6 +170,8 @@ export default function AuthScreen() {
   const phoneRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   const confirmationRef = useRef<TextInputInstance>(null);
+  // Focus target only: the address value itself never leaves `PendingAddressField`.
+  const addressRef = useRef<TextInputInstance>(null);
 
   const submit = async () => {
     if (!submissionGuard.current.tryAcquire()) return;
@@ -750,44 +752,36 @@ export default function AuthScreen() {
                   </>
                 ) : mode === "register" ? (
                   <>
-                    <Field
-                      label={t("auth.field.firstName")}
-                      value={firstName}
-                      onChangeText={setFirstName}
-                      autoCapitalize="words"
-                      textContentType="givenName"
-                      autoComplete="given-name"
-                      editable={!loading}
-                      returnKeyType="next"
-                      onSubmitEditing={() => lastNameRef.current?.focus()}
-                    />
-                    <Field
-                      ref={lastNameRef}
-                      label={t("auth.field.lastName")}
-                      value={lastName}
-                      onChangeText={setLastName}
-                      autoCapitalize="words"
-                      textContentType="familyName"
-                      autoComplete="family-name"
-                      editable={!loading}
-                      returnKeyType="next"
-                      onSubmitEditing={() => emailRef.current?.focus()}
-                    />
-                    <Field
-                      ref={emailRef}
-                      label={t("auth.field.emailOptional")}
-                      placeholder={t("auth.field.emailPlaceholder")}
-                      value={email}
-                      onChangeText={setEmail}
-                      keyboardType="email-address"
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      textContentType="emailAddress"
-                      autoComplete="email"
-                      editable={!loading}
-                      returnKeyType="next"
-                      onSubmitEditing={() => phoneRef.current?.focus()}
-                    />
+                    {/* v3 Register: first and last name side by side; they wrap onto two rows when too narrow (small phones, large text). */}
+                    <View style={local.nameRow}>
+                      <View style={local.nameCell}>
+                        <Field
+                          label={t("auth.field.firstName")}
+                          value={firstName}
+                          onChangeText={setFirstName}
+                          autoCapitalize="words"
+                          textContentType="givenName"
+                          autoComplete="given-name"
+                          editable={!loading}
+                          returnKeyType="next"
+                          onSubmitEditing={() => lastNameRef.current?.focus()}
+                        />
+                      </View>
+                      <View style={local.nameCell}>
+                        <Field
+                          ref={lastNameRef}
+                          label={t("auth.field.lastName")}
+                          value={lastName}
+                          onChangeText={setLastName}
+                          autoCapitalize="words"
+                          textContentType="familyName"
+                          autoComplete="family-name"
+                          editable={!loading}
+                          returnKeyType="next"
+                          onSubmitEditing={() => phoneRef.current?.focus()}
+                        />
+                      </View>
+                    </View>
                     <InternationalPhoneInput
                       inputRef={phoneRef}
                       label={t("auth.field.mobile")}
@@ -820,9 +814,32 @@ export default function AuthScreen() {
                       onToggle={() => setShowPasswordConfirmation((value) => !value)}
                       editable={!loading}
                       newPassword
-                      returnKeyType="done"
-                      onSubmitEditing={submitFromKeyboard}
+                      returnKeyType="next"
+                      onSubmitEditing={() => emailRef.current?.focus()}
                     />
+                    {/* v3 Register: the optional fields follow the required ones under their own heading. */}
+                    <View style={[local.optionalSection, { borderTopColor: theme.colors.border }]}>
+                      <AppText accessibilityRole="header" variant="bodyStrong" style={local.optionalHeading}>
+                        {t("auth.register.additional")}{" "}
+                        <AppText variant="body" tone="muted">{t("auth.register.optional")}</AppText>
+                      </AppText>
+                    </View>
+                    <Field
+                      ref={emailRef}
+                      label={t("auth.field.emailOptional")}
+                      placeholder={t("auth.field.emailPlaceholder")}
+                      value={email}
+                      onChangeText={setEmail}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      textContentType="emailAddress"
+                      autoComplete="email"
+                      editable={!loading}
+                      returnKeyType="next"
+                      onSubmitEditing={() => addressRef.current?.focus()}
+                    />
+                    <PendingAddressField ref={addressRef} editable={!loading} />
                     <RegistrationDocuments controller={registrationDocuments} disabled={loading} />
                   </>
                 ) : mode === "complete-phone" ? (
@@ -1063,6 +1080,38 @@ const Field = forwardRef<TextInputInstance, FieldProps>(function Field({ label, 
   );
 });
 
+/**
+ * Register "Address (optional)" — PENDING BACKEND INTEGRATION.
+ *
+ * Shown where the approved v3 Register design places it. The backend contract
+ * (field name, validation, persistence) has not been provided, so:
+ * - the value lives only in this component's local state; the screen cannot
+ *   read it, and it is never added to `authService.register` or any other
+ *   request, persisted, or validated;
+ * - it never blocks or changes the existing registration submission;
+ * - nothing claims the address was saved.
+ * When the contract arrives, lift the value to the screen and send it through
+ * `authService.register` (docs/API_INTEGRATION.md §15, backend dependencies).
+ */
+const PendingAddressField = forwardRef<TextInputInstance, { editable: boolean }>(function PendingAddressField({ editable }, ref) {
+  const { t } = useI18n();
+  const [pendingAddress, setPendingAddress] = useState("");
+  return (
+    <Field
+      ref={ref}
+      label={t("auth.field.addressOptional")}
+      placeholder={t("auth.field.addressPlaceholder")}
+      value={pendingAddress}
+      onChangeText={setPendingAddress}
+      autoCapitalize="words"
+      textContentType="fullStreetAddress"
+      autoComplete="street-address"
+      editable={editable}
+      returnKeyType="done"
+    />
+  );
+});
+
 const PasswordField = forwardRef<TextInputInstance, {
   label: string;
   value: string;
@@ -1154,6 +1203,12 @@ const local = {
   mailIcon: { width: 64, height: 64, borderRadius: 18, alignItems: "center" as const, justifyContent: "center" as const, marginBottom: 12 },
   fields: { gap: 12, marginTop: 20 },
   inputWrap: { gap: 6 },
+  // v3 Register name row: two equal cells that wrap below ~150pt each.
+  nameRow: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 10 },
+  nameCell: { flexGrow: 1, flexBasis: 150, minWidth: 0 },
+  // v3 Register "Additional information (optional)": hairline divider, then a 17pt heading.
+  optionalSection: { borderTopWidth: 1, marginTop: 8, paddingTop: 16 },
+  optionalHeading: { paddingStart: 4 },
   label: { paddingStart: 4, fontWeight: "500" as const },
   input: { minHeight: 52, borderRadius: 12, paddingHorizontal: 14, fontSize: 17 },
   passwordField: { minHeight: 52, borderRadius: 12, flexDirection: "row" as const, alignItems: "center" as const },

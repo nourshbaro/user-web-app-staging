@@ -11,7 +11,8 @@
  */
 export const en = {
   "registrationDoc.title": "Identity document (optional)",
-  "registrationDoc.add": "Add a document",
+  "registrationDoc.add": "Add Civil ID or passport",
+  "registrationDoc.addHint": "Take a photo or choose one from your gallery",
   "registrationDoc.help": "Take a new photo or choose a JPEG or static PNG. You can skip this step.",
   "registrationDoc.civilId": "Civil ID",
   "registrationDoc.passport": "Passport",
@@ -680,6 +681,9 @@ export const en = {
   "auth.field.email": "Email",
   "auth.field.emailOptional": "Email (optional)",
   "auth.field.emailPlaceholder": "name@example.com",
+  // Register address: UI only, pending a backend contract (never sent or saved).
+  "auth.field.addressOptional": "Address (optional)",
+  "auth.field.addressPlaceholder": "Street, building, city",
   "auth.field.mobile": "Mobile number",
   "auth.field.password": "Password",
   "auth.field.passwordPlaceholder": "At least 8 characters",
@@ -706,6 +710,8 @@ export const en = {
   "auth.action.resend": "Resend code",
   "auth.action.resending": "Sending…",
   "auth.register.title": "Create account",
+  "auth.register.additional": "Additional information",
+  "auth.register.optional": "(optional)",
   "auth.completePhone.title": "Add your phone",
   "auth.completePhone.detail": "Please add your phone number to continue.",
   "auth.otp.title": "Check your email",

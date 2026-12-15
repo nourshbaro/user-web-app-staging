@@ -3,7 +3,8 @@ import type { MessageKey } from "./en";
 /** Arabic UI copy. Backend names, identifiers and provider content remain authoritative. */
 export const ar = {
   "registrationDoc.title": "وثيقة الهوية (اختياري)",
-  "registrationDoc.add": "إضافة وثيقة",
+  "registrationDoc.add": "إضافة بطاقة الهوية أو جواز السفر",
+  "registrationDoc.addHint": "التقط صورة أو اختر صورة من معرض الصور",
   "registrationDoc.help": "التقط صورة جديدة أو اختر صورة JPEG أو PNG ثابتة. يمكنك تخطّي هذه الخطوة.",
   "registrationDoc.civilId": "بطاقة الهوية",
   "registrationDoc.passport": "جواز السفر",
@@ -697,6 +698,8 @@ export const ar = {
   "auth.field.email": "البريد الإلكتروني",
   "auth.field.emailOptional": "البريد الإلكتروني (اختياري)",
   "auth.field.emailPlaceholder": "name@example.com",
+  "auth.field.addressOptional": "العنوان (اختياري)",
+  "auth.field.addressPlaceholder": "الشارع، المبنى، المدينة",
   "auth.field.mobile": "رقم الهاتف المحمول",
   "auth.field.password": "كلمة المرور",
   "auth.field.passwordPlaceholder": "8 أحرف على الأقل",
@@ -723,6 +726,8 @@ export const ar = {
   "auth.action.resend": "إعادة إرسال الرمز",
   "auth.action.resending": "جارٍ الإرسال…",
   "auth.register.title": "إنشاء حساب",
+  "auth.register.additional": "معلومات إضافية",
+  "auth.register.optional": "(اختياري)",
   "auth.completePhone.title": "أضف رقم هاتفك",
   "auth.completePhone.detail": "يرجى إضافة رقم هاتفك للمتابعة.",
   "auth.otp.title": "تحقق من بريدك الإلكتروني",

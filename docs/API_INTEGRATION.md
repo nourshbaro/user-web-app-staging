@@ -776,6 +776,11 @@ read cache either: it is asked once per launch (memoized in `appUpdate.ts`).
   deliberately hides whether an email exists; a distinct backend answer
   (with its enumeration trade-off) is required, not client inference.
 - **Ownership before `add-email` persists** (§5.2, `docs/SECURITY.md` §3.18).
+- **Optional registration address** awaits backend confirmation of the field
+  name, validation rules and persistence behavior for `POST /auth/register`.
+  The address stays in local field state until the field unmounts. The app
+  does not validate or persist it, include it in JSON or multipart requests,
+  or indicate that registration saved it.
 - **Server-side `password_confirmation` on register** is not enforced on
   staging (`docs/SECURITY.md` §3.19).
 - **Phone-only accounts and checkout:** the app omits `billing.email` when the
