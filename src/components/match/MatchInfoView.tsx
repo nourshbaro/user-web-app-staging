@@ -20,7 +20,7 @@ import {
 } from "@/lib/matchDetailFacts";
 import type { MatchDetailExperience } from "@/lib/ticketSelection";
 import type { ApiMatchDetail } from "@/types";
-import { StatusBar } from "expo-status-bar";
+import { StatusBar } from "@/components/StatusBar";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
 import { Animated, Easing, Pressable, RefreshControl, ScrollView, View } from "react-native";

@@ -11,7 +11,7 @@ import { useAppFonts } from "@/hooks/useAppFonts";
 import { useOnboardingGate } from "@/hooks/useOnboardingGate";
 import { Stack, usePathname } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { StatusBar } from "expo-status-bar";
+import { StatusBar } from "@/components/StatusBar";
 import { useEffect, useSyncExternalStore } from "react";
 import { getMaintenanceSnapshot, subscribeMaintenance } from "@/services/api";
 import { GestureHandlerRootView } from "react-native-gesture-handler";

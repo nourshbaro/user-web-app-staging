@@ -2,7 +2,7 @@ import { AppText } from "@/components/foundation";
 import { useTheme } from "@/components/ui";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useI18n } from "@/i18n/I18nProvider";
-import { StatusBar } from "expo-status-bar";
+import { StatusBar } from "@/components/StatusBar";
 import { useEffect, useState } from "react";
 import { Animated, Easing, Image, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

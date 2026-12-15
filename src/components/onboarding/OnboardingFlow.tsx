@@ -6,7 +6,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages/en";
 import { layout, radius, spacing } from "@/lib/designTokens";
 import { INTRO_PAGE_COUNT, nextOnboardingStep, type OnboardingStep } from "@/lib/onboarding";
-import { StatusBar } from "expo-status-bar";
+import { StatusBar } from "@/components/StatusBar";
 import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, BackHandler, Easing, ScrollView, useWindowDimensions, View, type TextInstance } from "react-native";
