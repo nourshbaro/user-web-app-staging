@@ -113,7 +113,7 @@ response shape at runtime and throws on mismatch.
 | ------------- | ------------- | ----- |
 | `POST /auth/login` | `email` **or** `phone`, then `password, remember` | Exactly one identifier (`LoginIdentifier`); see §5.1. May return `reason: "phone_required"` (2xx or error body) |
 | `POST /auth/complete-phone` | `email, password, phone` | Saves session. Reached only after an **email** sign-in answered `phone_required` |
-| `POST /auth/register` | `name, phone, password, password_confirmation`, and `email` only when given | Saves session. Email optional (§5.1). Native registration with optional identity documents uses multipart with `expo-file-system` `File` parts and a registration-specific `expo/fetch` override. Registration without documents keeps JSON. See [registration documents](REGISTRATION_DOCUMENTS.md). |
+| `POST /auth/register` | `name, phone, password, password_confirmation, address`, and `email` only when given | Saves session. Email optional (§5.1). `address` always sent (`""` when empty, §5.1). Native registration with optional identity documents uses multipart with `expo-file-system` `File` parts and a registration-specific `expo/fetch` override. Registration without documents keeps JSON. See [registration documents](REGISTRATION_DOCUMENTS.md). |
 | `POST /auth/verify-otp` | `user_id` and/or `email`, `code` | Saves session. Used after Login / Register **only** when the backend returns an account id without a session token (`credentialOutcome`) |
 | `POST /auth/resend-otp` | `user_id` and/or `email` | Staging requires `email` (2026-10-06); the screen offers resend only when the pending target has one |
 | `POST /auth/check-email-verification` → `/auth/check-email` → `/auth/email-verification-status` | `email` | Tries in order, skipping 404/405; returns `null` if none exist |
@@ -160,6 +160,11 @@ source not inspected):
   but staging accepted a direct registration whose confirmation did not
   match — the backend does not enforce it (`docs/SECURITY.md` §3.19).
   The client requires a valid phone.
+- **Register address** (`address`, string, default `""`) is optional and
+  always sent: `""` when the field is empty, otherwise the entered text with
+  surrounding whitespace trimmed (Arabic text and line breaks kept). JSON
+  bodies include it; Civil ID and passport multipart requests append it as a
+  text field, also when empty. The client adds no validation rule for it.
 - **Nullable email:** an account created without an email returns
   `user.email: null` (register, login and `/auth/me`). `isUser` (`/auth/me`),
   the persisted-user decoder and `User.email` (`string | null`) accept it;
@@ -776,11 +781,6 @@ read cache either: it is asked once per launch (memoized in `appUpdate.ts`).
   deliberately hides whether an email exists; a distinct backend answer
   (with its enumeration trade-off) is required, not client inference.
 - **Ownership before `add-email` persists** (§5.2, `docs/SECURITY.md` §3.18).
-- **Optional registration address** awaits backend confirmation of the field
-  name, validation rules and persistence behavior for `POST /auth/register`.
-  The address stays in local field state until the field unmounts. The app
-  does not validate or persist it, include it in JSON or multipart requests,
-  or indicate that registration saved it.
 - **Server-side `password_confirmation` on register** is not enforced on
   staging (`docs/SECURITY.md` §3.19).
 - **Phone-only accounts and checkout:** the app omits `billing.email` when the

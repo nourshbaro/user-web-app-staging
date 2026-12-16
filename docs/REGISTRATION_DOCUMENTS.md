@@ -4,7 +4,7 @@
 
 The Expo Router auth screen owns the temporary document draft. Existing account validation, phone normalization, optional email, submission guard, session save and OTP navigation remain in their existing owners. An opened section with no selected type still uses JSON. A selected type requires its complete photo set, and Clear document and skip returns to JSON.
 
-On Android and iOS, registration with attachments sends `POST /auth/register` through the shared `apiRequest` helper with a registration-specific `expo/fetch` override. The form contains the existing account fields and `expo-file-system` `File` parts named `id-document-front.jpg` and `id-document-back.jpg` with media type `image/jpeg`. Expo reads the file bytes, generates the multipart boundary and sets the multipart content type. Registration without attachments and the Expo web target keep the existing JSON path.
+On Android and iOS, registration with attachments sends `POST /auth/register` through the shared `apiRequest` helper with a registration-specific `expo/fetch` override. The form contains the existing account fields (including the `address` text field, sent as `""` when empty) and `expo-file-system` `File` parts named `id-document-front.jpg` and `id-document-back.jpg` with media type `image/jpeg`. Expo reads the file bytes, generates the multipart boundary and sets the multipart content type. Registration without attachments and the Expo web target keep the existing JSON path.
 
 | Selection | Document fields |
 | --- | --- |

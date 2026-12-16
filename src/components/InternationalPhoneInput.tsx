@@ -1,5 +1,6 @@
 import { useI18n } from "@/i18n/I18nProvider";
 import { useTheme } from "@/components/ui";
+import { AppText } from "@/components/foundation";
 import { SheetDismissHandle } from "@/components/SheetDismissHandle";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import {
@@ -74,9 +75,10 @@ export function InternationalPhoneInput({
 
     return (
         <View style={styles.container}>
-            <Text style={[styles.label, { color: theme.colors.ink }]}>
+            {/* Same label as the auth screen's other fields (font, size, weight, colour, spacing). */}
+            <AppText variant="meta" tone="muted" style={styles.label}>
                 {label}
-            </Text>
+            </AppText>
 
             <View style={styles.phoneRow}>
                 <Pressable
@@ -346,8 +348,8 @@ const styles = StyleSheet.create({
         gap: 6,
     },
     label: {
-        fontSize: 13,
-        fontWeight: "700",
+        paddingStart: 4,
+        fontWeight: "500",
     },
     phoneRow: {
         flexDirection: "row",

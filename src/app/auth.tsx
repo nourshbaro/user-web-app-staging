@@ -73,6 +73,8 @@ export default function AuthScreen() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
+  /** Register "Address (optional)": sent as `address` ("" when empty). */
+  const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [remember, setRemember] = useState(false);
@@ -170,7 +172,6 @@ export default function AuthScreen() {
   const phoneRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   const confirmationRef = useRef<TextInputInstance>(null);
-  // Focus target only: the address value itself never leaves `PendingAddressField`.
   const addressRef = useRef<TextInputInstance>(null);
 
   const submit = async () => {
@@ -280,6 +281,7 @@ export default function AuthScreen() {
             password,
             passwordConfirmation,
             toBackendPhoneDigits(registrationPhone.canonicalPhone),
+            address,
             lease?.document,
           );
           registrationDocuments.clear();
@@ -839,7 +841,19 @@ export default function AuthScreen() {
                       returnKeyType="next"
                       onSubmitEditing={() => addressRef.current?.focus()}
                     />
-                    <PendingAddressField ref={addressRef} editable={!loading} />
+                    <Field
+                      ref={addressRef}
+                      label={t("auth.field.addressOptional")}
+                      placeholder={t("auth.field.addressPlaceholder")}
+                      value={address}
+                      onChangeText={setAddress}
+                      autoCapitalize="words"
+                      textContentType="fullStreetAddress"
+                      autoComplete="street-address"
+                      editable={!loading}
+                      // Free text, any language; Return adds a line.
+                      multiline
+                    />
                     <RegistrationDocuments controller={registrationDocuments} disabled={loading} />
                   </>
                 ) : mode === "complete-phone" ? (
@@ -1039,6 +1053,7 @@ type FieldProps = {
   | "value"
   | "onChangeText"
   | "placeholder"
+  | "multiline"
   | "keyboardType"
   | "autoCapitalize"
   | "autoCorrect"
@@ -1068,6 +1083,7 @@ const Field = forwardRef<TextInputInstance, FieldProps>(function Field({ label, 
         placeholderTextColor={theme.colors.textMuted}
         style={[
           local.input,
+          inputProps.multiline && local.multiline,
           {
             color: theme.colors.textStrong,
             backgroundColor: theme.colors.surface,
@@ -1077,38 +1093,6 @@ const Field = forwardRef<TextInputInstance, FieldProps>(function Field({ label, 
         ]}
       />
     </View>
-  );
-});
-
-/**
- * Register "Address (optional)" — PENDING BACKEND INTEGRATION.
- *
- * Shown where the approved v3 Register design places it. The backend contract
- * (field name, validation, persistence) has not been provided, so:
- * - the value lives only in this component's local state; the screen cannot
- *   read it, and it is never added to `authService.register` or any other
- *   request, persisted, or validated;
- * - it never blocks or changes the existing registration submission;
- * - nothing claims the address was saved.
- * When the contract arrives, lift the value to the screen and send it through
- * `authService.register` (docs/API_INTEGRATION.md §15, backend dependencies).
- */
-const PendingAddressField = forwardRef<TextInputInstance, { editable: boolean }>(function PendingAddressField({ editable }, ref) {
-  const { t } = useI18n();
-  const [pendingAddress, setPendingAddress] = useState("");
-  return (
-    <Field
-      ref={ref}
-      label={t("auth.field.addressOptional")}
-      placeholder={t("auth.field.addressPlaceholder")}
-      value={pendingAddress}
-      onChangeText={setPendingAddress}
-      autoCapitalize="words"
-      textContentType="fullStreetAddress"
-      autoComplete="street-address"
-      editable={editable}
-      returnKeyType="done"
-    />
   );
 });
 
@@ -1211,6 +1195,8 @@ const local = {
   optionalHeading: { paddingStart: 4 },
   label: { paddingStart: 4, fontWeight: "500" as const },
   input: { minHeight: 52, borderRadius: 12, paddingHorizontal: 14, fontSize: 17 },
+  // Address: about three lines, text from the top.
+  multiline: { minHeight: 88, paddingTop: 14, paddingBottom: 14, textAlignVertical: "top" as const },
   passwordField: { minHeight: 52, borderRadius: 12, flexDirection: "row" as const, alignItems: "center" as const },
   passwordInput: { flex: 1, minHeight: 50, paddingHorizontal: 14, fontSize: 17 },
   visibilityButton: { width: 48, height: 48, alignItems: "center" as const, justifyContent: "center" as const },

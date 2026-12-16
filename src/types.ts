@@ -282,6 +282,11 @@ export type RegisterRequest = {
   password_confirmation: string;
   /** Normalized international number as digits only, no leading "+". */
   phone: string;
+  /**
+   * Optional free-text address, always sent: "" when the user gives none,
+   * otherwise the entered text with surrounding whitespace trimmed.
+   */
+  address: string;
 };
 
 export type CheckoutSubmitRequest = {

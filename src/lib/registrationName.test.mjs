@@ -51,7 +51,7 @@ test("register builds the name at submit, from the live fields, before any reque
   assert.match(register, /nameResult\.missing === "firstName" \? t\("auth\.error\.firstName"\) : t\("auth\.error\.lastName"\)/);
   // The name check returns before the request; the request sends only the result.
   assert.ok(register.indexOf("registrationName(") < register.indexOf("authService.register("));
-  assert.match(register, /await authService\.register\(\s*nameResult\.name,\s*registrationEmail \|\| null,\s*password,\s*passwordConfirmation,\s*toBackendPhoneDigits\(registrationPhone\.canonicalPhone\),\s*lease\?\.document,\s*\);/);
+  assert.match(register, /await authService\.register\(\s*nameResult\.name,\s*registrationEmail \|\| null,\s*password,\s*passwordConfirmation,\s*toBackendPhoneDigits\(registrationPhone\.canonicalPhone\),\s*address,\s*lease\?\.document,\s*\);/);
 });
 
 test("existing register validation is unchanged: email, confirmation, phone", () => {

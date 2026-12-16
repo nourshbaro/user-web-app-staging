@@ -143,3 +143,34 @@ export function createRegistrationDocuments() {
 }
 
 export type RegistrationDocumentsController = ReturnType<typeof createRegistrationDocuments>;
+
+/**
+ * Publishes a photo confirmed in the camera. In the Civil ID camera flow the
+ * back is reserved before the front is published, so the front's ticket stays
+ * current until the hand-off and the open camera continues to the back without
+ * closing. Returns that back ticket, or null when capture is finished.
+ */
+export function confirmCameraPhoto(
+  controller: RegistrationDocumentsController,
+  ticket: Ticket,
+  photo: DocumentPhoto,
+  continueToBack: boolean,
+): Ticket | null {
+  const draft = controller.snapshot();
+  const back = continueToBack && ticket.side === "front" && draft.type === "civil_id"
+    && controller.isCurrent(ticket) && !draft.photos.back ? controller.begin("back") : null;
+  const accepted = controller.finish(ticket, photo);
+  if (back && accepted) return back;
+  if (back) controller.finish(back);
+  return null;
+}
+
+/**
+ * A selected type with no photo and nothing in progress would block
+ * registration with nothing to show, so it returns to "no document".
+ * Never removes a photo: it acts only when there is none.
+ */
+export function clearIfEmpty(controller: RegistrationDocumentsController) {
+  const { type, photos, pending } = controller.snapshot();
+  if (type && DOCUMENT_SIDES[type].every((side) => !photos[side] && !pending[side])) controller.clear();
+}

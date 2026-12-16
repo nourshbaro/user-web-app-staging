@@ -522,16 +522,21 @@ export const authService = {
     password: string,
     passwordConfirmation: string,
     phone: string,
+    address: string,
     document?: RegistrationDocument,
   ) {
     // Email is optional (the backend requires only name, phone and
     // password); none given → the field is omitted, never sent blank.
+    // Address is optional too but always sent: "" when empty, otherwise
+    // trimmed (inner line breaks and Arabic text kept). JSON and multipart
+    // both carry it; multipart appends it as a text field even when empty.
     const body: RegisterRequest = {
       name,
       ...(email ? { email } : {}),
       password,
       password_confirmation: passwordConfirmation,
       phone,
+      address: address.trim(),
     };
     if (!document) {
       const payload = await apiRequest("/auth/register", {

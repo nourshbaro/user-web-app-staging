@@ -153,7 +153,7 @@ test("First + Last name reach the backend as exactly one trimmed `name` (no name
   const result = registrationName("  Nour ", " Shbaro  ");
   assert.equal(result.ok, true);
   const phone = toBackendPhoneDigits(updateNationalPhone("71 123 456", "LB").canonicalPhone);
-  await authService.register(result.name, null, "Abcdef12!", "Abcdef12!", phone);
+  await authService.register(result.name, null, "Abcdef12!", "Abcdef12!", phone, "");
   // The existing payload shape, unchanged: optional email omitted when empty,
   // digits-only phone, confirmation still sent.
   assert.deepEqual(calls[0].body, {
@@ -161,6 +161,7 @@ test("First + Last name reach the backend as exactly one trimmed `name` (no name
     password: "Abcdef12!",
     password_confirmation: "Abcdef12!",
     phone: "96171123456",
+    address: "",
   });
   for (const field of ["first_name", "last_name", "firstName", "lastName", "email"]) {
     assert.equal(field in calls[0].body, false, `${field} is not sent`);
@@ -170,36 +171,39 @@ test("First + Last name reach the backend as exactly one trimmed `name` (no name
 test("a supplied email is still sent alongside the combined name", async () => {
   const { authService, calls } = await loadAuthService({ respond: () => SESSION });
   const result = registrationName("نور", "شبارو");
-  await authService.register(result.name, "fan@example.com", "Abcdef12!", "Abcdef12!", "96171123456");
+  await authService.register(result.name, "fan@example.com", "Abcdef12!", "Abcdef12!", "96171123456", "");
   assert.deepEqual(calls[0].body, {
     name: "نور شبارو",
     email: "fan@example.com",
     password: "Abcdef12!",
     password_confirmation: "Abcdef12!",
     phone: "96171123456",
+    address: "",
   });
 });
 
 test("registration with an email sends it", async () => {
   const { authService, calls } = await loadAuthService({ respond: () => SESSION });
-  await authService.register("Fan", "fan@example.com", "Abcdef12!", "Abcdef12!", "96171123456");
+  await authService.register("Fan", "fan@example.com", "Abcdef12!", "Abcdef12!", "96171123456", "");
   assert.deepEqual(calls[0].body, {
     name: "Fan",
     email: "fan@example.com",
     password: "Abcdef12!",
     password_confirmation: "Abcdef12!",
     phone: "96171123456",
+    address: "",
   });
 });
 
 test("registration without an email omits the field (backend: name, phone, password required)", async () => {
   const { authService, calls, tokens } = await loadAuthService({ respond: () => SESSION });
-  await authService.register("Fan", null, "Abcdef12!", "Abcdef12!", "96171123456");
+  await authService.register("Fan", null, "Abcdef12!", "Abcdef12!", "96171123456", "");
   assert.deepEqual(calls[0].body, {
     name: "Fan",
     password: "Abcdef12!",
     password_confirmation: "Abcdef12!",
     phone: "96171123456",
+    address: "",
   });
   assert.equal("email" in calls[0].body, false);
   assert.deepEqual(tokens, ["session-token"]);
@@ -313,8 +317,8 @@ async function withExpoFormData(run) {
   }
 }
 
-async function registerWithDocument(harness, document, email = null, name = "Fan") {
-  return withExpoFormData(() => harness.authService.register(name, email, PASSWORD, PASSWORD, DIGITS, document));
+async function registerWithDocument(harness, document, email = null, name = "Fan", address = "") {
+  return withExpoFormData(() => harness.authService.register(name, email, PASSWORD, PASSWORD, DIGITS, address, document));
 }
 
 function assertUploadCleaned(files) {
@@ -345,9 +349,11 @@ test("passport registration serializes real File parts through Expo's encoder an
 
   const parts = partsByName(call);
   assert.deepEqual(call.body.parts.map((part) => part.name), [
-    "name", "email", "password", "password_confirmation", "phone", "id_document_type", "id_document_front",
+    "name", "email", "password", "password_confirmation", "phone", "address", "id_document_type", "id_document_front",
   ]);
   assert.equal(parts.email.bytes.toString(), "fan@example.com");
+  assert.equal(parts.address.bytes.toString(), "", "an empty address is still sent as a text field");
+  assert.equal(parts.address.filename, null);
   assert.equal(parts.id_document_type.bytes.toString(), "passport");
   assert.equal(parts.id_document_front.filename, "id-document-front.jpg");
   assert.equal(parts.id_document_front.type, "image/jpeg");
@@ -377,6 +383,7 @@ test("civil ID registration sends both sides and saves only the account shape of
   const parts = partsByName(harness.calls[0]);
   assert.equal(parts.id_document_type.bytes.toString(), "civil_id");
   assert.ok(!("email" in parts), "an omitted email stays omitted");
+  assert.equal(parts.address.bytes.toString(), "", "an empty address is still sent");
   for (const side of ["front", "back"]) {
     assert.equal(parts[`id_document_${side}`].filename, `id-document-${side}.jpg`);
     assert.equal(parts[`id_document_${side}`].type, "image/jpeg");
@@ -403,7 +410,7 @@ test("the form's document lease keeps the confirmed photos alive for the whole r
     assert.ok(uploadFiles.files.has(FRONT) && uploadFiles.files.has(BACK), "borrowed photos survive until release");
   };
   try {
-    await withExpoFormData(() => harness.authService.register("Fan", null, PASSWORD, PASSWORD, DIGITS, lease.document));
+    await withExpoFormData(() => harness.authService.register("Fan", null, PASSWORD, PASSWORD, DIGITS, "", lease.document));
   } finally {
     lease.release();
   }
@@ -549,12 +556,41 @@ test("missing, unreadable or oversized local photos fail before any request, wit
   }
 });
 
+const ARABIC_ADDRESS = "شارع الحمرا، بناية ٣\nالطابق الثاني، بيروت";
+
+test("address: JSON registration sends it trimmed, keeping Arabic text and line breaks", async () => {
+  const harness = await loadAuthService({ respond: () => SESSION });
+  await harness.authService.register("Fan", null, PASSWORD, PASSWORD, DIGITS, `  \n${ARABIC_ADDRESS}\n  `);
+  assert.deepEqual(JSON.parse(harness.calls[0].init.body), {
+    name: "Fan", password: PASSWORD, password_confirmation: PASSWORD, phone: DIGITS, address: ARABIC_ADDRESS,
+  });
+  // Whitespace only counts as empty.
+  await harness.authService.register("Fan", null, PASSWORD, PASSWORD, DIGITS, " \n\t ");
+  assert.equal(JSON.parse(harness.calls[1].init.body).address, "");
+});
+
+for (const [label, document] of [["civil ID", CIVIL_ID], ["passport", PASSPORT]]) {
+  test(`address: ${label} multipart registration appends it as a trimmed text field`, async () => {
+    const uploadFiles = documentFiles();
+    const harness = await loadAuthService({ respond: () => SESSION, uploadFiles });
+    await registerWithDocument(harness, document, null, "Fan", `  ${ARABIC_ADDRESS} `);
+    const parts = partsByName(harness.calls[0]);
+    assert.equal(Buffer.from(parts.address.bytes).toString("utf8"), ARABIC_ADDRESS);
+    assert.equal(parts.address.filename, null, "a text field, not a file");
+    const names = harness.calls[0].body.parts.map((part) => part.name);
+    assert.ok(names.indexOf("address") < names.indexOf("id_document_type"));
+    assert.deepEqual(names.filter((name) => name.startsWith("id_document_")),
+      document.type === "civil_id" ? ["id_document_type", "id_document_front", "id_document_back"] : ["id_document_type", "id_document_front"]);
+    assertUploadCleaned(uploadFiles);
+  });
+}
+
 test("registration without a document keeps the exact JSON request and no transport override", async () => {
   const harness = await loadAuthService({ respond: () => SESSION });
-  await harness.authService.register("Fan", null, PASSWORD, PASSWORD, DIGITS);
+  await harness.authService.register("Fan", null, PASSWORD, PASSWORD, DIGITS, "");
   assert.equal(typeof harness.calls[0].init.body, "string");
   assert.deepEqual(JSON.parse(harness.calls[0].init.body), {
-    name: "Fan", password: PASSWORD, password_confirmation: PASSWORD, phone: DIGITS,
+    name: "Fan", password: PASSWORD, password_confirmation: PASSWORD, phone: DIGITS, address: "",
   });
   assert.ok(!("transport" in harness.calls[0].init));
   assert.equal(harness.state.uploadFiles.directories.size, 0);
